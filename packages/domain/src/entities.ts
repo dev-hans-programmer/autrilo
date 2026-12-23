@@ -1,0 +1,79 @@
+export interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface Project {
+  id: string;
+  organizationId: string;
+  slug: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface Application {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  slug: string;
+  name: string;
+  draftRevision: number;
+  currentVersion: number;
+  createdAt: string;
+  archivedAt: string | null;
+}
+
+export interface ApplicationVersion {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  version: number;
+  allowedDomains: string[];
+  pluginPackage: string | null;
+  pluginVersion: string | null;
+  createdAt: string;
+}
+
+export interface ApplicationRegistration {
+  application: Application;
+  version: ApplicationVersion;
+}
+
+export interface Environment {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  name: string;
+  baseUrl: string;
+  variables: Record<string, string>;
+  secretReferences: Record<string, string>;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  organizationId: string;
+  projectId: string | null;
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ApplicationCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface ApplicationPage {
+  items: ApplicationRegistration[];
+  nextCursor?: string;
+}

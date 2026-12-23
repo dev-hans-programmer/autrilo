@@ -1,18 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import type { ApiError, HealthResponse } from "@flits/contracts";
+import { openApiDocument, type ApiError, type HealthResponse } from "@flits/contracts";
+import { DomainError, type ControlPlaneService } from "@flits/domain";
 import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@flits/observability";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
+import { ZodError } from "zod";
 
-const version = "0.1.0";
+import { createControlPlaneRouter } from "./routes/control-plane.js";
+
+const version = "0.2.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
   environment?: string;
   logLevel?: LogLevel;
+  controlPlane?: ControlPlaneService;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -56,29 +61,43 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json(payload);
   });
 
-  app.get("/api/v1/health/ready", (request, response) => {
+  app.get("/api/v1/health/ready", async (request, response) => {
+    const database = options.controlPlane
+      ? (await options.controlPlane.isReady())
+        ? "ok"
+        : "unavailable"
+      : "not_configured";
+    const status = database === "unavailable" ? "degraded" : "ok";
     const payload: HealthResponse = {
-      status: "ok",
+      status,
       service: "api",
       version,
       timestamp: new Date().toISOString(),
       requestId: String(request.id),
       checks: {
-        database: "not_configured",
+        database,
         queue: "not_configured",
       },
     };
 
-    response.status(200).json(payload);
+    response.status(status === "ok" ? 200 : 503).json(payload);
+  });
+
+  app.get("/api/v1/openapi.json", (_request, response) => {
+    response.status(200).json(openApiDocument);
   });
 
   app.get("/api/v1/system/info", (_request, response) => {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 1,
+      phase: 2,
     });
   });
+
+  if (options.controlPlane) {
+    app.use("/api/v1", createControlPlaneRouter(options.controlPlane));
+  }
 
   app.use((_request, response) => {
     const payload: ApiError = {
@@ -92,18 +111,84 @@ export function createApp(options: AppOptions = {}): Express {
 
   const errorHandler: ErrorRequestHandler = (error, request, response, _next) => {
     request.log.error({ error }, "request_failed");
-    const payload: ApiError = {
-      error: {
-        code: "INTERNAL_ERROR",
-        message: "An unexpected error occurred",
-        requestId: String(request.id),
-      },
-    };
-    response.status(500).json(payload);
+    const mapped = mapError(error, String(request.id));
+    response.status(mapped.status).json(mapped.payload);
   };
   app.use(errorHandler);
 
   return app;
+}
+
+function mapError(error: unknown, requestId: string): { status: number; payload: ApiError } {
+  if (error instanceof DomainError) {
+    const statusByCode = {
+      AUTHENTICATION_ERROR: 401,
+      VALIDATION_ERROR: 400,
+      RESOURCE_NOT_FOUND: 404,
+      CONFLICT: 409,
+    } as const;
+    const payload: ApiError = {
+      error: {
+        code: error.code,
+        message: error.message,
+        requestId,
+        ...(error.details ? { details: error.details } : {}),
+      },
+    };
+    return { status: statusByCode[error.code], payload };
+  }
+
+  if (error instanceof ZodError) {
+    return validationError(requestId, "Request validation failed", {
+      issues: error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+  }
+
+  if (isMalformedJsonError(error)) {
+    return validationError(requestId, "Request body contains malformed JSON");
+  }
+
+  return {
+    status: 500,
+    payload: {
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "An unexpected error occurred",
+        requestId,
+      },
+    },
+  };
+}
+
+function validationError(
+  requestId: string,
+  message: string,
+  details?: Record<string, unknown>,
+): { status: number; payload: ApiError } {
+  return {
+    status: 400,
+    payload: {
+      error: {
+        code: "VALIDATION_ERROR",
+        message,
+        requestId,
+        ...(details ? { details } : {}),
+      },
+    },
+  };
+}
+
+function isMalformedJsonError(error: unknown): boolean {
+  return (
+    error instanceof SyntaxError &&
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "entity.parse.failed"
+  );
 }
 
 const traceRequest: RequestHandler = (request, response, next) => {

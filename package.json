@@ -17,6 +17,8 @@
     "dev:api": "pnpm build:packages && pnpm --filter @flits/api dev",
     "dev:worker": "pnpm build:packages && pnpm --filter @flits/worker dev",
     "dev:web": "pnpm --filter @flits/web dev",
+    "db:generate": "pnpm --filter @flits/persistence db:generate",
+    "db:migrate": "pnpm build:packages && pnpm --filter @flits/persistence db:migrate",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

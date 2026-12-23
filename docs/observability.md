@@ -10,7 +10,16 @@ Observability is part of every feature's definition of done.
 
 ## Correlation
 
-HTTP responses return `x-request-id`. API spans include `flits.request.id`. Later phases will add `organization_id`, `project_id`, `run_id`, `attempt_id`, `job_id`, `step_id` and `artifact_id` where relevant.
+HTTP responses return `x-request-id`. API spans include `flits.request.id`. Application registration also records organization, project, application and version identifiers on its domain span. Mutation audit records persist the actor and request correlation ID.
+
+Later execution phases will add `run_id`, `attempt_id`, `job_id`, `step_id` and `artifact_id` where relevant.
+
+## Error and performance diagnosis
+
+- Readiness checks exercise dependencies without mutating state and return a degraded status when unavailable.
+- Stable API error codes separate expected validation, authentication, conflict and not-found outcomes from internal failures.
+- HTTP and PostgreSQL auto-instrumentation provides request and query timings; domain spans describe important product operations.
+- Metric labels must remain low-cardinality. Entity and request IDs belong in traces, logs and audit state.
 
 ## Safety
 

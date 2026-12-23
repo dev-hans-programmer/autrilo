@@ -12,7 +12,9 @@ apps/
 packages/
   config/              Validated runtime configuration
   contracts/           Shared runtime and transport contracts
+  domain/              Storage-agnostic control-plane rules
   observability/       Logging, tracing and metrics
+  persistence/         PostgreSQL schema, migrations and repositories
 infra/                 Local PostgreSQL, Redis, MinIO and OTLP collector
 docs/                  Architecture decisions and operating conventions
 ```
@@ -29,6 +31,7 @@ docs/                  Architecture decisions and operating conventions
 cp .env.example .env
 pnpm install
 pnpm infra:up
+pnpm db:migrate
 pnpm dev
 ```
 
@@ -51,4 +54,6 @@ pnpm build
 
 ## Current scope
 
-Phase 1 provides the runnable repository foundation. It does not yet execute workflows or persist product data. See [the Phase 1 architecture note](docs/architecture/phase-1-foundation.md) and [architecture decisions](docs/adr/).
+Phase 2 provides a durable, tenant-scoped registry for organizations, projects, applications, immutable application versions and environments. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
+
+Workflow authoring and browser execution are not implemented yet. See [the Phase 2 architecture note](docs/architecture/phase-2-control-plane.md) and [architecture decisions](docs/adr/).

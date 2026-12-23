@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 type ApiState = "checking" | "available" | "unavailable";
 
 const modules = [
-  ["Applications", "Register sites and their trusted application packs."],
-  ["Workflows", "Author and publish versioned automation definitions."],
-  ["Datasets", "Manage reusable JSON, CSV, Excel and API-backed inputs."],
-  ["Runs", "Trigger executions and inspect live, historical and artifact data."],
+  ["Applications", "Register sites, versions and target environments.", "API ready"],
+  ["Workflows", "Author and publish versioned automation definitions.", "Planned"],
+  ["Datasets", "Manage reusable JSON, CSV, Excel and API-backed inputs.", "Planned"],
+  ["Runs", "Trigger executions and inspect live, historical and artifact data.", "Planned"],
 ] as const;
 
 export function App() {
@@ -50,24 +50,24 @@ export function App() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">PHASE 1 FOUNDATION</p>
-            <h2>Build once. Automate any web application.</h2>
+            <p className="eyebrow">PHASE 2 CONTROL PLANE</p>
+            <h2>Register any web application.</h2>
             <p>
-              The control plane, execution worker and observability foundation are now separated and
-              ready for the first vertical slice.
+              Tenant-scoped applications, immutable versions and environments now have a durable,
+              observable API foundation.
             </p>
           </div>
-          <div className="phase-badge">01</div>
+          <div className="phase-badge">02</div>
         </section>
 
         <section className="module-grid" aria-label="Product modules">
-          {modules.map(([title, description], index) => (
+          {modules.map(([title, description, status], index) => (
             <article key={title}>
               <span>0{index + 1}</span>
               <h3>{title}</h3>
               <p>{description}</p>
               <button type="button" disabled>
-                Planned
+                {status}
               </button>
             </article>
           ))}

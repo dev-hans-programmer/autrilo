@@ -41,7 +41,7 @@ describe("API health routes", () => {
 
     expect(response.body).toMatchObject({
       name: "Flits Automation Product",
-      phase: 1,
+      phase: 2,
     });
   });
 
@@ -50,9 +50,16 @@ describe("API health routes", () => {
       .post("/api/v1/system/info")
       .set("content-type", "application/json")
       .send('{"broken":')
-      .expect(500);
+      .expect(400);
 
-    expect(response.body.error.code).toBe("INTERNAL_ERROR");
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
     expect(response.body.error.requestId).toBeTruthy();
+  });
+
+  it("publishes the versioned OpenAPI contract", async () => {
+    const response = await request(app).get("/api/v1/openapi.json").expect(200);
+
+    expect(response.body.openapi).toBe("3.1.0");
+    expect(response.body.paths).toHaveProperty("/organizations");
   });
 });

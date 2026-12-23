@@ -1,0 +1,165 @@
+import {
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: uuid("id").primaryKey(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [uniqueIndex("organizations_slug_unique").on(table.slug)],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("projects_organization_slug_unique").on(table.organizationId, table.slug),
+    unique("projects_organization_id_id_unique").on(table.organizationId, table.id),
+  ],
+);
+
+export const applications = pgTable(
+  "applications",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    draftRevision: integer("draft_revision").notNull().default(1),
+    currentVersion: integer("current_version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("applications_project_slug_unique").on(table.projectId, table.slug),
+    unique("applications_scope_id_unique").on(table.organizationId, table.projectId, table.id),
+    index("applications_scope_created_idx").on(
+      table.organizationId,
+      table.projectId,
+      table.createdAt,
+      table.id,
+    ),
+    foreignKey({
+      name: "applications_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const applicationVersions = pgTable(
+  "application_versions",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    version: integer("version").notNull(),
+    allowedDomains: jsonb("allowed_domains").$type<string[]>().notNull(),
+    pluginPackage: varchar("plugin_package", { length: 255 }),
+    pluginVersion: varchar("plugin_version", { length: 100 }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("application_versions_application_version_unique").on(
+      table.applicationId,
+      table.version,
+    ),
+    uniqueIndex("application_versions_scope_version_unique").on(
+      table.organizationId,
+      table.projectId,
+      table.applicationId,
+      table.version,
+    ),
+    foreignKey({
+      name: "application_versions_application_scope_fk",
+      columns: [table.organizationId, table.projectId, table.applicationId],
+      foreignColumns: [applications.organizationId, applications.projectId, applications.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const environments = pgTable(
+  "environments",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    baseUrl: varchar("base_url", { length: 2048 }).notNull(),
+    variables: jsonb("variables").$type<Record<string, string>>().notNull().default({}),
+    secretReferences: jsonb("secret_references")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    revision: integer("revision").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("environments_application_name_unique").on(table.applicationId, table.name),
+    foreignKey({
+      name: "environments_application_scope_fk",
+      columns: [table.organizationId, table.projectId, table.applicationId],
+      foreignColumns: [applications.organizationId, applications.projectId, applications.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    projectId: uuid("project_id"),
+    actorId: varchar("actor_id", { length: 255 }).notNull(),
+    action: varchar("action", { length: 120 }).notNull(),
+    resourceType: varchar("resource_type", { length: 120 }).notNull(),
+    resourceId: uuid("resource_id").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("audit_events_organization_created_idx").on(table.organizationId, table.createdAt),
+    index("audit_events_resource_idx").on(table.resourceType, table.resourceId),
+    foreignKey({
+      name: "audit_events_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const schema = {
+  organizations,
+  projects,
+  applications,
+  applicationVersions,
+  environments,
+  auditEvents,
+};

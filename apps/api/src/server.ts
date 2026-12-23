@@ -1,5 +1,7 @@
 import type { ApiConfig } from "@flits/config";
+import { ControlPlaneService } from "@flits/domain";
 import { createLogger } from "@flits/observability";
+import { PostgresControlPlaneRepository } from "@flits/persistence";
 
 import { createApp } from "./app.js";
 
@@ -9,9 +11,16 @@ export async function startApi(config: ApiConfig) {
     environment: config.nodeEnv,
     level: config.logLevel,
   });
+  const repository = new PostgresControlPlaneRepository({
+    connectionString: config.databaseUrl,
+    maxConnections: config.databasePoolMax,
+    connectionTimeoutMillis: config.databaseConnectionTimeoutMs,
+  });
+  const controlPlane = new ControlPlaneService(repository);
   const app = createApp({
     environment: config.nodeEnv,
     logLevel: config.logLevel,
+    controlPlane,
   });
 
   const server = app.listen(config.port, config.host, () => {
@@ -29,6 +38,7 @@ export async function startApi(config: ApiConfig) {
           else resolve();
         });
       });
+      await controlPlane.close();
     },
   };
 }

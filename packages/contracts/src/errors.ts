@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-export const errorCodeSchema = z.enum(["VALIDATION_ERROR", "RESOURCE_NOT_FOUND", "INTERNAL_ERROR"]);
+export const errorCodeSchema = z.enum([
+  "AUTHENTICATION_ERROR",
+  "VALIDATION_ERROR",
+  "RESOURCE_NOT_FOUND",
+  "CONFLICT",
+  "INTERNAL_ERROR",
+]);
 
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
@@ -9,6 +15,7 @@ export const apiErrorSchema = z.object({
     code: errorCodeSchema,
     message: z.string(),
     requestId: z.string().optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
   }),
 });
 
