@@ -1,8 +1,8 @@
-import type { RunDispatchQueue } from "@flits/domain";
+import type { RunDispatchQueue } from "@autrilo/domain";
 import { Queue, Worker, type ConnectionOptions, type Job } from "bullmq";
 import { z } from "zod";
 
-export const runQueueName = "flits-runs";
+export const runQueueName = "autrilo-runs";
 export const runJobName = "execute-run";
 
 export const runJobDataSchema = z.object({

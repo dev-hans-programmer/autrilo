@@ -1,4 +1,4 @@
-import type { Locator, LocatorCandidate, RecordedTarget } from "@flits/contracts";
+import type { Locator, LocatorCandidate, RecordedTarget } from "@autrilo/contracts";
 
 import type { BrowserElementSnapshot } from "./browser.js";
 

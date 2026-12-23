@@ -1,4 +1,4 @@
-import type { DatasetDefinition, RecordedStep } from "@flits/contracts";
+import type { DatasetDefinition, RecordedStep } from "@autrilo/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

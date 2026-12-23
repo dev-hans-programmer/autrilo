@@ -1,5 +1,5 @@
 {
-  "name": "@flits/persistence",
+  "name": "@autrilo/persistence",
   "version": "0.7.0",
   "private": true,
   "type": "module",
@@ -21,10 +21,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flits/contracts": "workspace:*",
-    "@flits/dataset": "workspace:*",
-    "@flits/domain": "workspace:*",
-    "@flits/workflow": "workspace:*",
+    "@autrilo/contracts": "workspace:*",
+    "@autrilo/dataset": "workspace:*",
+    "@autrilo/domain": "workspace:*",
+    "@autrilo/security": "workspace:*",
+    "@autrilo/workflow": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

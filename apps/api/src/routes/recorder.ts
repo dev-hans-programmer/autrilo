@@ -5,20 +5,20 @@ import {
   navigateRecorderSessionRequestSchema,
   previewRecorderWorkflowRequestSchema,
   updateRecordedStepsRequestSchema,
-} from "@flits/contracts";
-import { DomainError, type ControlPlaneService } from "@flits/domain";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+} from "@autrilo/contracts";
+import { DomainError, type ControlPlaneService } from "@autrilo/domain";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
 import {
   RecorderSessionError,
   RecorderCompilationError,
   type RecorderScope,
   type RecorderSessionManager,
-} from "@flits/recorder";
+} from "@autrilo/recorder";
 import { Router, type Request } from "express";
 
 import { mutationContext } from "./control-plane.js";
 
-const tracer = getTracer("@flits/api/recorder");
+const tracer = getTracer("@autrilo/api/recorder");
 
 export function createRecorderRouter(
   controlPlane: ControlPlaneService,
@@ -297,9 +297,9 @@ async function observed<T>(
 ): Promise<T> {
   return tracer.startActiveSpan(name, async (span) => {
     span.setAttributes({
-      "flits.organization.id": scope.organizationId,
-      "flits.project.id": scope.projectId,
-      "flits.application.id": scope.applicationId,
+      "autrilo.organization.id": scope.organizationId,
+      "autrilo.project.id": scope.projectId,
+      "autrilo.application.id": scope.applicationId,
     });
     try {
       return await operation();

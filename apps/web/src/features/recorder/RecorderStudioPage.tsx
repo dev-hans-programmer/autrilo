@@ -9,8 +9,8 @@ import type {
   RecorderWorkflowPreview,
   RecordedFrame,
   RecordedTarget,
-} from "@flits/contracts";
-import { datasetDefinitionSchema } from "@flits/contracts";
+} from "@autrilo/contracts";
+import { datasetDefinitionSchema } from "@autrilo/contracts";
 import {
   useEffect,
   useMemo,
@@ -386,7 +386,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         workspace.applicationId,
         session.id,
       );
-      localStorage.setItem(`flits:auth-state:${workspace.applicationId}`, captured.authState);
+      localStorage.setItem(`autrilo:auth-state:${workspace.applicationId}`, captured.authState);
     } catch (cause) {
       setError(messageFrom(cause));
     } finally {
@@ -399,7 +399,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
       <PageHeader
         eyebrow="Visual authoring"
         title="Live recorder"
-        description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
+        description="Operate a real browser while Autrilo builds a resilient, editable workflow alongside you."
         actions={
           <>
             <span className="recorder-beta">COMPLETE RECORDER · R7</span>
@@ -498,7 +498,7 @@ function LaunchRecorder(props: {
             <span>NEW RECORDING</span>
             <h2>Launch a clean browser session</h2>
             <p>
-              Flits opens an isolated Chromium session inside the studio and converts your clicks,
+              Autrilo opens an isolated Chromium session inside the studio and converts your clicks,
               form input and selections into semantic, editable workflow steps.
             </p>
           </div>

@@ -1,5 +1,5 @@
-import type { DatasetDefinition } from "@flits/dataset";
-import type { WorkflowDefinition } from "@flits/workflow";
+import type { DatasetDefinition } from "@autrilo/dataset";
+import type { WorkflowDefinition } from "@autrilo/workflow";
 
 export type RunStatus =
   "pending" | "queued" | "accepted" | "running" | "succeeded" | "failed" | "cancelled";

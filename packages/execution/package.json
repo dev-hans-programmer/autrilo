@@ -1,5 +1,5 @@
 {
-  "name": "@flits/execution",
+  "name": "@autrilo/execution",
   "version": "0.7.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@flits/dataset": "workspace:*",
-    "@flits/workflow": "workspace:*"
+    "@autrilo/dataset": "workspace:*",
+    "@autrilo/workflow": "workspace:*"
   }
 }

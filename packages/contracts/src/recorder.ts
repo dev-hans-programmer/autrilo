@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { locatorSchema, workflowDefinitionSchema } from "@flits/workflow";
+import { locatorSchema, workflowDefinitionSchema } from "@autrilo/workflow";
 
 import { displayNameSchema, identifierSchema, slugSchema } from "./control-plane.js";
 

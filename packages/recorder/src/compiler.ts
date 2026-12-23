@@ -1,4 +1,4 @@
-import type { RecordedStep, WorkflowDefinition, WorkflowStep } from "@flits/contracts";
+import type { RecordedStep, WorkflowDefinition, WorkflowStep } from "@autrilo/contracts";
 
 export interface RecorderCompilationIssue {
   stepId: string;

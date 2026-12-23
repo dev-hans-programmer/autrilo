@@ -7,9 +7,9 @@ import {
   organizationSchema,
   projectListResponseSchema,
   projectSchema,
-} from "@flits/contracts";
-import { ControlPlaneService } from "@flits/domain";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
+} from "@autrilo/contracts";
+import { ControlPlaneService } from "@autrilo/domain";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ describe("control-plane API", () => {
 
     expect(response.body.error).toMatchObject({
       code: "AUTHENTICATION_ERROR",
-      message: expect.stringContaining("x-flits-actor-id"),
+      message: expect.stringContaining("x-autrilo-actor-id"),
     });
   });
 
@@ -47,13 +47,13 @@ describe("control-plane API", () => {
 
     const registrationResponse = await request(app)
       .post(applicationsPath(organization.id, project.id))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("x-request-id", "request-register-youtube")
       .send({
         slug: "youtube",
         name: "YouTube",
         allowedDomains: ["https://youtube.com", "https://YOUTUBE.com/"],
-        plugin: { package: "@flits/youtube", version: "1.0.0" },
+        plugin: { package: "@autrilo/youtube", version: "1.0.0" },
       })
       .expect(201);
     const registration = applicationRegistrationSchema.parse(registrationResponse.body);
@@ -65,7 +65,7 @@ describe("control-plane API", () => {
       .post(
         `${applicationsPath(organization.id, project.id)}/${registration.application.id}/environments`,
       )
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({
         name: "production",
         baseUrl: "https://youtube.com/",
@@ -132,7 +132,7 @@ describe("control-plane API", () => {
       .post(
         `${applicationsPath(firstOrganization.id, firstProject.id)}/${application.application.id}/environments`,
       )
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ name: "production", baseUrl: "https://youtube.com" })
       .expect(201);
     const environment = environmentSchema.parse(environmentResponse.body);
@@ -164,7 +164,7 @@ describe("control-plane API", () => {
     const organization = await createOrganization();
     const duplicate = await request(app)
       .post("/api/v1/organizations")
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "acme", name: "Another Acme" })
       .expect(409);
     expect(duplicate.body.error.code).toBe("CONFLICT");
@@ -172,7 +172,7 @@ describe("control-plane API", () => {
     const project = await createProject(organization.id);
     const invalid = await request(app)
       .post(applicationsPath(organization.id, project.id))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({
         slug: "youtube",
         name: "YouTube",
@@ -199,7 +199,7 @@ describe("control-plane API", () => {
   async function createOrganization() {
     const response = await request(app)
       .post("/api/v1/organizations")
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "acme", name: "Acme" })
       .expect(201);
     return organizationSchema.parse(response.body);
@@ -208,7 +208,7 @@ describe("control-plane API", () => {
   async function createProject(organizationId: string) {
     const response = await request(app)
       .post(`/api/v1/organizations/${organizationId}/projects`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "web", name: "Web automation" })
       .expect(201);
     return projectSchema.parse(response.body);
@@ -217,7 +217,7 @@ describe("control-plane API", () => {
   async function registerApplication(organizationId: string, projectId: string, slug: string) {
     const response = await request(app)
       .post(applicationsPath(organizationId, projectId))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug, name: slug, allowedDomains: [`https://${slug}.com`] })
       .expect(201);
     return applicationRegistrationSchema.parse(response.body);

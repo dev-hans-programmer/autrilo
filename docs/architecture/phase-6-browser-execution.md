@@ -12,7 +12,7 @@ BullMQ job
     ▼
 RunExecutor ── atomically claim run + create case attempts
     │
-    ├── @flits/execution
+    ├── @autrilo/execution
     │      generic interpreter, templates, assertions, origin policy
     │
     ├── PlaywrightSessionFactory

@@ -1,9 +1,10 @@
 import { hostname } from "node:os";
 
-import type { WorkerConfig } from "@flits/config";
-import { createLogger, getMeter, getTracer, SpanStatusCode } from "@flits/observability";
-import { PostgresControlPlaneRepository } from "@flits/persistence";
-import { startRunQueueWorker } from "@flits/queue";
+import type { WorkerConfig } from "@autrilo/config";
+import { createLogger, getMeter, getTracer, SpanStatusCode } from "@autrilo/observability";
+import { PostgresControlPlaneRepository } from "@autrilo/persistence";
+import { startRunQueueWorker } from "@autrilo/queue";
+import { ArtifactUrlSigner, SecurityService } from "@autrilo/security";
 
 import { FileArtifactStore, ObjectArtifactStore } from "./artifact-store.js";
 import { startHealthServer } from "./health-server.js";
@@ -12,12 +13,12 @@ import { EnvironmentSecretProvider, RunExecutor } from "./run-executor.js";
 
 export function startWorker(config: WorkerConfig) {
   const logger = createLogger({
-    serviceName: "flits-worker",
+    serviceName: "autrilo-worker",
     environment: config.nodeEnv,
     level: config.logLevel,
   });
-  const meter = getMeter("@flits/worker");
-  const tracer = getTracer("@flits/worker/runs");
+  const meter = getMeter("@autrilo/worker");
+  const tracer = getTracer("@autrilo/worker/runs");
   const workerId = `${hostname()}:${process.pid}`;
   const repository = new PostgresControlPlaneRepository({
     connectionString: config.databaseUrl,
@@ -29,6 +30,11 @@ export function startWorker(config: WorkerConfig) {
     defaultTimeoutMs: config.browserTimeoutMs,
     authStateEncryptionKey: config.authStateEncryptionKey,
   });
+  const security = new SecurityService(
+    repository,
+    config.secretVaultMasterKey,
+    new ArtifactUrlSigner("worker-unused-artifact-signing-key"),
+  );
   const artifactStore =
     config.artifactStore === "filesystem"
       ? new FileArtifactStore(config.artifactRoot)
@@ -42,7 +48,7 @@ export function startWorker(config: WorkerConfig) {
     repository,
     browsers,
     artifactStore,
-    new EnvironmentSecretProvider(),
+    new EnvironmentSecretProvider(process.env, security),
     workerId,
     config.screenshotMode,
   );
@@ -59,11 +65,11 @@ export function startWorker(config: WorkerConfig) {
       await tracer.startActiveSpan("run.accept", async (span) => {
         try {
           span.setAttributes({
-            "flits.run.id": data.runId,
-            "flits.organization.id": data.organizationId,
-            "flits.project.id": data.projectId,
+            "autrilo.run.id": data.runId,
+            "autrilo.organization.id": data.organizationId,
+            "autrilo.project.id": data.projectId,
             "messaging.message.id": String(job.id),
-            "flits.worker.id": workerId,
+            "autrilo.worker.id": workerId,
           });
           const run = await repository.markRunAccepted({
             runId: data.runId,
@@ -111,7 +117,7 @@ export function startWorker(config: WorkerConfig) {
   runWorker.on("error", (error) => {
     logger.error({ event: "run.worker.error", error }, "Run queue worker error");
   });
-  const heartbeatCounter = meter.createCounter("flits.worker.heartbeat", {
+  const heartbeatCounter = meter.createCounter("autrilo.worker.heartbeat", {
     description: "Worker heartbeat count",
   });
   const healthServer = startHealthServer({

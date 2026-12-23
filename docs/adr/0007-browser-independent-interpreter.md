@@ -9,7 +9,7 @@ The product uses Playwright today but the workflow language, persistence and API
 
 ## Decision
 
-Place workflow interpretation, template resolution, assertions and runtime origin enforcement in `@flits/execution`. Define a narrow browser-session port for navigation, locators, input, text and screenshots. Keep the Playwright adapter inside the worker.
+Place workflow interpretation, template resolution, assertions and runtime origin enforcement in `@autrilo/execution`. Define a narrow browser-session port for navigation, locators, input, text and screenshots. Keep the Playwright adapter inside the worker.
 
 Represent each dataset row as an isolated run attempt. Persist attempt, step and artifact metadata in PostgreSQL. Send artifact bytes through a storage port and resolve secrets through a provider port.
 

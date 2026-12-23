@@ -1,4 +1,4 @@
-import type { PersistedRecorderState } from "@flits/contracts";
+import type { PersistedRecorderState } from "@autrilo/contracts";
 
 export interface RecorderStateStore {
   save(state: PersistedRecorderState): Promise<void>;

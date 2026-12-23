@@ -1,4 +1,4 @@
-import { healthResponseSchema } from "@flits/contracts";
+import { healthResponseSchema } from "@autrilo/contracts";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
@@ -40,7 +40,7 @@ describe("API health routes", () => {
     const response = await request(app).get("/api/v1/system/info").expect(200);
 
     expect(response.body).toMatchObject({
-      name: "Flits Automation Product",
+      name: "Autrilo Automation Product",
       phase: 14,
     });
   });

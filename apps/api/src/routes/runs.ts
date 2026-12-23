@@ -3,26 +3,28 @@ import {
   runListQuerySchema,
   saveRunConfigurationRequestSchema,
   triggerRunRequestSchema,
-} from "@flits/contracts";
+} from "@autrilo/contracts";
 import {
   DomainError,
   type RunOutboxDispatcher,
   type RunScope,
   type RunService,
-} from "@flits/domain";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+} from "@autrilo/domain";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
 import { Router, type Request } from "express";
+import type { SecurityService } from "@autrilo/security";
 import { pipeline } from "node:stream/promises";
 
 import type { ArtifactContentReader } from "../artifact-reader.js";
 import { mutationContext } from "./control-plane.js";
 
-const tracer = getTracer("@flits/api/runs");
+const tracer = getTracer("@autrilo/api/runs");
 
 export function createRunRouter(
   service: RunService,
   outbox: RunOutboxDispatcher,
   artifactReader?: ArtifactContentReader,
+  security?: SecurityService,
 ): Router {
   const router = Router();
   const collection = "/organizations/:organizationId/projects/:projectId/runs";
@@ -73,11 +75,11 @@ export function createRunRouter(
           mutationContext(request),
         );
         span.setAttributes({
-          "flits.organization.id": scope.organizationId,
-          "flits.project.id": scope.projectId,
-          "flits.run.id": result.run.id,
-          "flits.run.created": result.created,
-          "flits.workflow.version": result.run.workflowVersion,
+          "autrilo.organization.id": scope.organizationId,
+          "autrilo.project.id": scope.projectId,
+          "autrilo.run.id": result.run.id,
+          "autrilo.run.created": result.created,
+          "autrilo.workflow.version": result.run.workflowVersion,
         });
         return result;
       } catch (error) {
@@ -130,6 +132,15 @@ export function createRunRouter(
       .find((candidate) => candidate.id === artifactId);
     if (!artifact) throw new DomainError("RESOURCE_NOT_FOUND", "Run artifact not found");
     if (!artifactReader) throw new Error("Artifact content reader is not configured");
+    if (security) {
+      const expires = Number(request.query.expires);
+      const signature = typeof request.query.signature === "string" ? request.query.signature : "";
+      if (
+        !security.artifactSigner.verify(artifactResource(scope, artifactId), expires, signature)
+      ) {
+        throw new DomainError("AUTHENTICATION_ERROR", "Artifact URL is invalid or expired");
+      }
+    }
 
     response.status(200);
     response.setHeader("Content-Type", artifact.contentType);
@@ -141,7 +152,28 @@ export function createRunRouter(
     await pipeline(await artifactReader.open(artifact.storageKey), response);
   });
 
+  router.get(`${collection}/:runId/artifacts/:artifactId/access`, async (request, response) => {
+    const scope = { ...runScope(request), runId: identifierSchema.parse(request.params.runId) };
+    const artifactId = identifierSchema.parse(request.params.artifactId);
+    const execution = await service.getRunExecution(scope);
+    const artifact = execution.attempts
+      .flatMap((attempt) => attempt.artifacts)
+      .find((candidate) => candidate.id === artifactId);
+    if (!artifact) throw new DomainError("RESOURCE_NOT_FOUND", "Run artifact not found");
+    const expires = Math.floor(Date.now() / 1_000) + 300;
+    const resource = artifactResource(scope, artifactId);
+    const signature = security?.artifactSigner.sign(resource, expires) ?? "development";
+    response.redirect(
+      302,
+      `/api/v1${resource}?expires=${expires}&signature=${encodeURIComponent(signature)}`,
+    );
+  });
+
   return router;
+}
+
+function artifactResource(scope: RunScope & { runId: string }, artifactId: string): string {
+  return `${collectionPath(scope)}/${scope.runId}/artifacts/${artifactId}/content`;
 }
 
 function safeName(value: string): string {

@@ -4,15 +4,15 @@ import {
   identifierSchema,
   publishDatasetRequestSchema,
   updateDatasetDraftRequestSchema,
-} from "@flits/contracts";
-import type { DatasetIdentity, DatasetScope, DatasetService } from "@flits/domain";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+} from "@autrilo/contracts";
+import type { DatasetIdentity, DatasetScope, DatasetService } from "@autrilo/domain";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
 import { Router, type Request } from "express";
 import { z } from "zod";
 
 import { mutationContext } from "./control-plane.js";
 
-const tracer = getTracer("@flits/api/datasets");
+const tracer = getTracer("@autrilo/api/datasets");
 const versionSchema = z.coerce.number().int().positive();
 
 export function createDatasetRouter(service: DatasetService): Router {
@@ -89,9 +89,9 @@ async function observed<T>(
   return tracer.startActiveSpan(name, async (span) => {
     try {
       span.setAttributes({
-        "flits.organization.id": scope.organizationId,
-        "flits.project.id": scope.projectId,
-        ...(scope.datasetId ? { "flits.dataset.id": scope.datasetId } : {}),
+        "autrilo.organization.id": scope.organizationId,
+        "autrilo.project.id": scope.projectId,
+        ...(scope.datasetId ? { "autrilo.dataset.id": scope.datasetId } : {}),
       });
       return await operation();
     } catch (error) {

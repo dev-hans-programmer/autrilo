@@ -1,5 +1,5 @@
 {
-  "name": "@flits/recorder",
+  "name": "@autrilo/recorder",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@flits/contracts": "workspace:*",
+    "@autrilo/contracts": "workspace:*",
     "playwright": "1.66.1"
   }
 }

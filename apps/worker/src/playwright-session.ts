@@ -1,6 +1,6 @@
-import type { BrowserSession } from "@flits/execution";
+import type { BrowserSession } from "@autrilo/execution";
 import { createDecipheriv, createHash } from "node:crypto";
-import type { ExecutionContext, Locator as WorkflowLocator } from "@flits/workflow";
+import type { ExecutionContext, Locator as WorkflowLocator } from "@autrilo/workflow";
 import {
   chromium,
   firefox,

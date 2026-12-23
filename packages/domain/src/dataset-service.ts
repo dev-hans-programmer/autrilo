@@ -5,7 +5,7 @@ import {
   validateDatasetDefinition,
   type DatasetDefinition,
   type JsonValue,
-} from "@flits/dataset";
+} from "@autrilo/dataset";
 
 import type { Dataset, DatasetPage, DatasetPublication } from "./dataset-entities.js";
 import type { DatasetIdentity, DatasetRepository, DatasetScope } from "./dataset-repository.js";
@@ -162,7 +162,12 @@ function auditEvent(
     action,
     resourceType: "dataset",
     resourceId,
-    data: { ...data, requestId: context.requestId },
+    data: {
+      ...data,
+      requestId: context.requestId,
+      ...(context.ipAddress ? { ipAddress: context.ipAddress } : {}),
+      ...(context.userAgent ? { userAgent: context.userAgent } : {}),
+    },
     createdAt: new Date().toISOString(),
   };
 }

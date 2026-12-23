@@ -1,4 +1,4 @@
-import type { RecordedStep, RecorderLiveInput, RecorderViewport } from "@flits/contracts";
+import type { RecordedStep, RecorderLiveInput, RecorderViewport } from "@autrilo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {

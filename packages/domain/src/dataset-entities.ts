@@ -1,4 +1,4 @@
-import type { DatasetDefinition } from "@flits/dataset";
+import type { DatasetDefinition } from "@autrilo/dataset";
 
 export interface Dataset {
   id: string;

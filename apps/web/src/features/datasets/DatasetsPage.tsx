@@ -1,4 +1,4 @@
-import type { DatasetDefinition, JsonValue } from "@flits/contracts";
+import type { DatasetDefinition, JsonValue } from "@autrilo/contracts";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import { Icon } from "../../components/Icon.js";

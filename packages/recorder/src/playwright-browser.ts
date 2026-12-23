@@ -1,4 +1,4 @@
-import type { RecorderLiveInput, RecorderViewport } from "@flits/contracts";
+import type { RecorderLiveInput, RecorderViewport } from "@autrilo/contracts";
 import {
   chromium,
   type Browser,
@@ -18,8 +18,8 @@ import type {
   RecorderBrowserFactory,
 } from "./browser.js";
 
-const recorderBinding = "__flitsRecordAction";
-const recorderHoverBinding = "__flitsInspectElement";
+const recorderBinding = "__autriloRecordAction";
+const recorderHoverBinding = "__autriloInspectElement";
 
 export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory {
   readonly mode = "embedded-stream" as const;
@@ -221,7 +221,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
           frame
             .evaluate((enabled) => {
               const setter = (window as unknown as Record<string, unknown>)[
-                "__flitsSetAssertionPicker"
+                "__autriloSetAssertionPicker"
               ] as ((value: boolean) => void) | undefined;
               setter?.(enabled);
             }, active)
@@ -239,7 +239,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
           frame
             .evaluate((enabled) => {
               const setter = (window as unknown as Record<string, unknown>)[
-                "__flitsSetLiveInspector"
+                "__autriloSetLiveInspector"
               ] as ((value: boolean) => void) | undefined;
               setter?.(enabled);
             }, active)
@@ -272,7 +272,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
         void frame
           .evaluate(() => {
             const setter = (window as unknown as Record<string, unknown>)[
-              "__flitsSetLiveInspector"
+              "__autriloSetLiveInspector"
             ] as ((value: boolean) => void) | undefined;
             setter?.(true);
           })
@@ -427,8 +427,8 @@ function isElementPayload(value: unknown): value is BrowserElementSnapshot {
 
 function installRecorderBridge(bindingName: string, hoverBindingName: string) {
   const recorderWindow = window as unknown as Record<string, unknown>;
-  if (recorderWindow.__flitsRecorderInstalled) return;
-  recorderWindow.__flitsRecorderInstalled = true;
+  if (recorderWindow.__autriloRecorderInstalled) return;
+  recorderWindow.__autriloRecorderInstalled = true;
   const pendingInputs = new WeakMap<Element, number>();
   let assertionPickerActive = false;
   let liveInspectorActive = false;
@@ -457,13 +457,13 @@ function installRecorderBridge(bindingName: string, hoverBindingName: string) {
     assertionPickerActive = active;
     updateInspectionMode();
   };
-  recorderWindow.__flitsSetAssertionPicker = setAssertionPicker;
+  recorderWindow.__autriloSetAssertionPicker = setAssertionPicker;
 
   const setLiveInspector = (active: boolean) => {
     liveInspectorActive = active;
     updateInspectionMode();
   };
-  recorderWindow.__flitsSetLiveInspector = setLiveInspector;
+  recorderWindow.__autriloSetLiveInspector = setLiveInspector;
 
   const emit = (payload: BrowserActionPayload) => {
     const binding = recorderWindow[bindingName] as

@@ -1,30 +1,33 @@
-import type { ApiConfig } from "@flits/config";
+import type { ApiConfig } from "@autrilo/config";
 import {
   ControlPlaneService,
   DatasetService,
   RunOutboxDispatcher,
   RunService,
-} from "@flits/domain";
-import { createLogger, getMeter } from "@flits/observability";
-import { PostgresControlPlaneRepository } from "@flits/persistence";
-import { BullRunQueue } from "@flits/queue";
-import { PlaywrightRecorderBrowserFactory, RecorderSessionService } from "@flits/recorder";
+} from "@autrilo/domain";
+import { createLogger, getMeter } from "@autrilo/observability";
+import { PostgresControlPlaneRepository } from "@autrilo/persistence";
+import { BullRunQueue } from "@autrilo/queue";
+import { PlaywrightRecorderBrowserFactory, RecorderSessionService } from "@autrilo/recorder";
+import { ArtifactUrlSigner, SecurityService } from "@autrilo/security";
 
 import { createApp } from "./app.js";
 import { FileArtifactContentReader, ObjectArtifactContentReader } from "./artifact-reader.js";
 import { attachRecorderWebSocketServer } from "./recorder-websocket.js";
+import { DistributedRateLimiter } from "./rate-limit.js";
+import { enforceRetention } from "./retention.js";
 
 export async function startApi(config: ApiConfig) {
   const logger = createLogger({
-    serviceName: "flits-api",
+    serviceName: "autrilo-api",
     environment: config.nodeEnv,
     level: config.logLevel,
   });
-  const recorderMeter = getMeter("@flits/api/recorder");
-  const recorderEventCounter = recorderMeter.createCounter("flits.recorder.events", {
+  const recorderMeter = getMeter("@autrilo/api/recorder");
+  const recorderEventCounter = recorderMeter.createCounter("autrilo.recorder.events", {
     description: "Recorder events emitted by type and session state",
   });
-  const recorderCaptureLag = recorderMeter.createHistogram("flits.recorder.capture.lag", {
+  const recorderCaptureLag = recorderMeter.createHistogram("autrilo.recorder.capture.lag", {
     description: "Delay between browser interaction and normalized recorder event",
     unit: "ms",
   });
@@ -37,6 +40,13 @@ export async function startApi(config: ApiConfig) {
   const datasets = new DatasetService(repository);
   const runQueue = new BullRunQueue(config.redisUrl);
   const runs = new RunService(repository, repository, repository);
+  const security = new SecurityService(
+    repository,
+    config.secretVaultMasterKey,
+    new ArtifactUrlSigner(config.artifactSigningKey),
+    config.sessionTtlMs,
+  );
+  const rateLimiter = new DistributedRateLimiter(config.redisUrl);
   const runOutbox = new RunOutboxDispatcher(repository, runQueue);
   const artifactReader =
     config.artifactStore === "filesystem"
@@ -104,6 +114,9 @@ export async function startApi(config: ApiConfig) {
     runOutbox,
     artifactReader,
     recorder,
+    security,
+    rateLimiter,
+    secureCookies: config.secureCookies,
   });
 
   const server = app.listen(config.port, config.host, () => {
@@ -112,7 +125,7 @@ export async function startApi(config: ApiConfig) {
       "API server started",
     );
   });
-  const recorderSockets = attachRecorderWebSocketServer(server, recorder, logger);
+  const recorderSockets = attachRecorderWebSocketServer(server, recorder, logger, security);
 
   const dispatchPending = async () => {
     try {
@@ -127,10 +140,24 @@ export async function startApi(config: ApiConfig) {
   void dispatchPending();
   const dispatchTimer = setInterval(() => void dispatchPending(), config.runDispatchIntervalMs);
   dispatchTimer.unref();
+  const enforceDataRetention = async () => {
+    try {
+      const result = await enforceRetention(repository, artifactReader);
+      if (result.artifactsDeleted || result.runsDeleted || result.auditEventsDeleted) {
+        logger.info({ event: "retention.enforced", ...result }, "Data retention enforced");
+      }
+    } catch (error) {
+      logger.error({ error, event: "retention.failed" }, "Data retention enforcement failed");
+    }
+  };
+  void enforceDataRetention();
+  const retentionTimer = setInterval(() => void enforceDataRetention(), 60 * 60_000);
+  retentionTimer.unref();
 
   return {
     async close() {
       clearInterval(dispatchTimer);
+      clearInterval(retentionTimer);
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) reject(error);
@@ -138,6 +165,7 @@ export async function startApi(config: ApiConfig) {
         });
       });
       await runOutbox.close();
+      await rateLimiter.close();
       for (const socket of recorderSockets.clients) socket.terminate();
       await new Promise<void>((resolve) => recorderSockets.close(() => resolve()));
       await recorder.close();

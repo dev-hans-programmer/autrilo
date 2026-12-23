@@ -1,15 +1,15 @@
-import { loadApiConfig } from "@flits/config";
-import { createLogger, startTelemetry } from "@flits/observability";
+import { loadApiConfig } from "@autrilo/config";
+import { createLogger, startTelemetry } from "@autrilo/observability";
 
 const config = loadApiConfig();
 const bootstrapLogger = createLogger({
-  serviceName: "flits-api",
+  serviceName: "autrilo-api",
   environment: config.nodeEnv,
   level: config.logLevel,
 });
 
 const telemetry = await startTelemetry({
-  serviceName: "flits-api",
+  serviceName: "autrilo-api",
   endpoint: config.telemetryEndpoint,
   disabled: config.telemetryDisabled,
 });

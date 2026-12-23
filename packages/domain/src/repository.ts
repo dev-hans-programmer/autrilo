@@ -9,11 +9,13 @@ import type {
   Workflow,
   WorkflowPublication,
 } from "./entities.js";
-import type { WorkflowDefinition } from "@flits/workflow";
+import type { WorkflowDefinition } from "@autrilo/workflow";
 
 export interface MutationContext {
   actorId: string;
   requestId: string;
+  ipAddress?: string | undefined;
+  userAgent?: string | undefined;
 }
 
 export interface CreateOrganizationRecord {

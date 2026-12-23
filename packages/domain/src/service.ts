@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { validateWorkflowDefinition, type WorkflowDefinition } from "@flits/workflow";
+import { validateWorkflowDefinition, type WorkflowDefinition } from "@autrilo/workflow";
 
 import type {
   ApplicationCursor,
@@ -477,7 +477,12 @@ function createAuditEvent(input: {
     action: input.action,
     resourceType: input.resourceType,
     resourceId: input.resourceId,
-    data: { ...input.data, requestId: input.context.requestId },
+    data: {
+      ...input.data,
+      requestId: input.context.requestId,
+      ...(input.context.ipAddress ? { ipAddress: input.context.ipAddress } : {}),
+      ...(input.context.userAgent ? { userAgent: input.context.userAgent } : {}),
+    },
     createdAt: now(),
   };
 }

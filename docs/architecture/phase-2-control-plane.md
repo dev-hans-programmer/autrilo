@@ -44,7 +44,7 @@ Environment secrets are references such as `vault://...`; raw secret values do n
 
 Each mutation creates its resource and audit event in one database transaction. A successful response therefore means both product state and the durable audit trail committed; a failed audit insert rolls back the resource insert.
 
-The current `x-flits-actor-id` header is an explicit temporary identity seam. A later authentication phase will derive the actor from verified credentials without changing the domain or repository contracts.
+The current `x-autrilo-actor-id` header is an explicit temporary identity seam. A later authentication phase will derive the actor from verified credentials without changing the domain or repository contracts.
 
 ## API surface
 

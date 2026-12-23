@@ -1,10 +1,12 @@
 import type {
   ApplicationListResponse,
+  AuthResponse,
   ApplicationRegistration,
   CommitRecorderWorkflowRequest,
   CreateRecorderSessionRequest,
   CreateDatasetRequest,
   CreateEnvironmentRequest,
+  CreateInvitationRequest,
   CreateOrganizationRequest,
   CreateProjectRequest,
   CreateWorkflowRequest,
@@ -12,11 +14,16 @@ import type {
   DatasetPublication,
   Environment,
   EnvironmentListResponse,
+  Member,
+  InvitationMetadata,
+  InvitationPreview,
   Organization,
   OrganizationListResponse,
   Project,
   ProjectListResponse,
+  RegisterRequest,
   RegisterApplicationRequest,
+  RetentionPolicy,
   RecorderEvent,
   RecorderLiveServerMessage,
   RecordedStepListResponse,
@@ -28,6 +35,8 @@ import type {
   SaveRunConfigurationRequest,
   RunExecutionDetails,
   RunListResponse,
+  SessionResponse,
+  SecurityAuditEvent,
   TriggerRunRequest,
   UpdateDatasetDraftRequest,
   UpdateRecordedStepsRequest,
@@ -35,7 +44,8 @@ import type {
   Workflow,
   WorkflowListResponse,
   WorkflowPublication,
-} from "@flits/contracts";
+  VaultSecretMetadata,
+} from "@autrilo/contracts";
 
 const apiRoot = "/api/v1";
 
@@ -78,18 +88,22 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   try {
     const response = await fetch(`${apiRoot}${path}`, {
       method,
+      credentials: "same-origin",
       ...(options.signal ? { signal: options.signal } : {}),
       headers: {
         "x-request-id": requestId,
-        ...(options.actorId ? { "x-flits-actor-id": options.actorId } : {}),
+        ...(options.actorId ? { "x-autrilo-actor-id": options.actorId } : {}),
         ...(options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
+        ...(!["GET", "HEAD"].includes(method) && csrfToken()
+          ? { "x-csrf-token": csrfToken()! }
+          : {}),
         ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     });
     status = response.status;
     ok = response.ok;
-    const payload = (await response.json()) as unknown;
+    const payload = response.status === 204 ? undefined : ((await response.json()) as unknown);
     if (!response.ok) {
       const error = isApiError(payload) ? payload.error : undefined;
       throw new ApiClientError(
@@ -112,6 +126,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 }
 
+function csrfToken(): string | undefined {
+  return document.cookie
+    .split(";")
+    .map((item) => item.trim())
+    .find((item) => item.startsWith("autrilo_csrf="))
+    ?.slice("autrilo_csrf=".length);
+}
+
 function isApiError(value: unknown): value is {
   error: { code: string; message: string; requestId?: string };
 } {
@@ -129,7 +151,7 @@ function isApiError(value: unknown): value is {
 
 function publishObservation(observation: ApiObservation) {
   window.dispatchEvent(
-    new CustomEvent<ApiObservation>("flits:api-observation", { detail: observation }),
+    new CustomEvent<ApiObservation>("autrilo:api-observation", { detail: observation }),
   );
 }
 
@@ -141,6 +163,85 @@ const recorderPath = (organizationId: string, projectId: string, applicationId: 
   `${applicationPath(organizationId, projectId, applicationId)}/recorder-sessions`;
 
 export const api = {
+  session: () => request<SessionResponse>("/auth/session"),
+  register: (body: RegisterRequest) =>
+    request<AuthResponse>("/auth/register", { method: "POST", body }),
+  login: (email: string, password: string) =>
+    request<AuthResponse>("/auth/login", { method: "POST", body: { email, password } }),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
+  previewInvitation: (token: string) =>
+    request<InvitationPreview>("/invitations/preview", { method: "POST", body: { token } }),
+  acceptInvitation: (token: string) =>
+    request<{ organizationId: string }>("/invitations/accept", {
+      method: "POST",
+      body: { token },
+    }),
+  listInvitations: (organizationId: string) =>
+    request<{ items: InvitationMetadata[] }>(`/organizations/${organizationId}/invitations`),
+  createInvitation: (organizationId: string, body: CreateInvitationRequest) =>
+    request<{ invitation: InvitationMetadata; token: string }>(
+      `/organizations/${organizationId}/invitations`,
+      { method: "POST", body },
+    ),
+  rotateInvitation: (organizationId: string, invitationId: string) =>
+    request<{ token: string; expiresAt: string }>(
+      `/organizations/${organizationId}/invitations/${invitationId}/rotate`,
+      { method: "POST", body: { expiresInDays: 7 } },
+    ),
+  revokeInvitation: (organizationId: string, invitationId: string) =>
+    request<void>(`/organizations/${organizationId}/invitations/${invitationId}`, {
+      method: "DELETE",
+    }),
+  listMembers: (organizationId: string) =>
+    request<{ items: Member[] }>(`/organizations/${organizationId}/members`),
+  addMember: (organizationId: string, email: string, role: Member["organizationRole"]) =>
+    request<Member>(`/organizations/${organizationId}/members`, {
+      method: "POST",
+      body: { email, role },
+    }),
+  setOrganizationRole: (organizationId: string, userId: string, role: Member["organizationRole"]) =>
+    request<void>(`/organizations/${organizationId}/members/${userId}`, {
+      method: "PUT",
+      body: { role },
+    }),
+  setProjectRole: (
+    organizationId: string,
+    projectId: string,
+    userId: string,
+    role: Member["projectRoles"][number]["role"],
+  ) =>
+    request<void>(`/organizations/${organizationId}/projects/${projectId}/members/${userId}`, {
+      method: "PUT",
+      body: { role },
+    }),
+  listSecrets: (organizationId: string, projectId: string) =>
+    request<{ items: VaultSecretMetadata[] }>(
+      `/organizations/${organizationId}/projects/${projectId}/secrets`,
+    ),
+  createSecret: (organizationId: string, projectId: string, name: string, value: string) =>
+    request<VaultSecretMetadata>(`/organizations/${organizationId}/projects/${projectId}/secrets`, {
+      method: "POST",
+      body: { name, value },
+    }),
+  deleteSecret: (organizationId: string, projectId: string, secretId: string) =>
+    request<void>(`/organizations/${organizationId}/projects/${projectId}/secrets/${secretId}`, {
+      method: "DELETE",
+    }),
+  listAuditEvents: (organizationId: string, projectId?: string) =>
+    request<{ items: SecurityAuditEvent[] }>(
+      `/organizations/${organizationId}/audit-events?limit=100${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ""}`,
+    ),
+  getRetention: (organizationId: string, projectId: string) =>
+    request<RetentionPolicy>(`/organizations/${organizationId}/projects/${projectId}/retention`),
+  updateRetention: (
+    organizationId: string,
+    projectId: string,
+    body: Pick<RetentionPolicy, "runDays" | "artifactDays" | "auditDays">,
+  ) =>
+    request<RetentionPolicy>(`/organizations/${organizationId}/projects/${projectId}/retention`, {
+      method: "PUT",
+      body,
+    }),
   readiness: (signal?: AbortSignal) =>
     request<{ status: string }>("/health/ready", signal ? { signal } : {}),
 
@@ -331,7 +432,7 @@ export const api = {
     runId: string,
     artifactId: string,
   ) =>
-    `${apiRoot}${projectPath(organizationId, projectId)}/runs/${runId}/artifacts/${artifactId}/content`,
+    `${apiRoot}${projectPath(organizationId, projectId)}/runs/${runId}/artifacts/${artifactId}/access`,
 
   listRecorderSessions: (organizationId: string, projectId: string, applicationId: string) =>
     request<RecorderSessionListResponse>(recorderPath(organizationId, projectId, applicationId)),

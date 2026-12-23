@@ -1,4 +1,4 @@
-import { datasetDefinitionSchema } from "@flits/dataset";
+import { datasetDefinitionSchema } from "@autrilo/dataset";
 import { z } from "zod";
 
 import { displayNameSchema, identifierSchema, slugSchema } from "./control-plane.js";

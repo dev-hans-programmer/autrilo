@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { Run, RunSnapshot } from "@flits/domain";
-import type { BrowserSession } from "@flits/execution";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
-import type { Locator } from "@flits/workflow";
+import type { Run, RunSnapshot } from "@autrilo/domain";
+import type { BrowserSession } from "@autrilo/execution";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
+import type { Locator } from "@autrilo/workflow";
 import { describe, expect, it } from "vitest";
 
 import type { ArtifactStore } from "../src/artifact-store.js";

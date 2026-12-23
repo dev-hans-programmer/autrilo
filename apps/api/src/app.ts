@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { openApiDocument, type ApiError, type HealthResponse } from "@flits/contracts";
+import { openApiDocument, type ApiError, type HealthResponse } from "@autrilo/contracts";
 import {
   DomainError,
   type ControlPlaneService,
   type DatasetService,
   type RunOutboxDispatcher,
   type RunService,
-} from "@flits/domain";
-import type { RecorderSessionManager } from "@flits/recorder";
-import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@flits/observability";
+} from "@autrilo/domain";
+import type { RecorderSessionManager } from "@autrilo/recorder";
+import { SecurityError, type SecurityService } from "@autrilo/security";
+import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@autrilo/observability";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
 import helmet from "helmet";
@@ -21,10 +22,13 @@ import { createDatasetRouter } from "./routes/datasets.js";
 import { createRunRouter } from "./routes/runs.js";
 import { createRecorderRouter } from "./routes/recorder.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
+import { createPublicAuthRouter, createSecurityRouter } from "./routes/security.js";
+import { authenticateRequests, authorizeTenantRequests, requireCsrf } from "./security-context.js";
+import type { DistributedRateLimiter } from "./rate-limit.js";
 import type { ArtifactContentReader } from "./artifact-reader.js";
 
-const version = "0.14.0";
-const tracer = getTracer("@flits/api");
+const version = "0.15.0";
+const tracer = getTracer("@autrilo/api");
 
 export interface AppOptions {
   environment?: string;
@@ -35,11 +39,14 @@ export interface AppOptions {
   runOutbox?: RunOutboxDispatcher;
   artifactReader?: ArtifactContentReader;
   recorder?: RecorderSessionManager;
+  security?: SecurityService;
+  rateLimiter?: DistributedRateLimiter;
+  secureCookies?: boolean;
 }
 
 export function createApp(options: AppOptions = {}): Express {
   const logger = createLogger({
-    serviceName: "flits-api",
+    serviceName: "autrilo-api",
     environment: options.environment,
     level: options.logLevel,
   });
@@ -111,21 +118,90 @@ export function createApp(options: AppOptions = {}): Express {
 
   app.get("/api/v1/system/info", (_request, response) => {
     response.status(200).json({
-      name: "Flits Automation Product",
+      name: "Autrilo Automation Product",
       version,
       phase: 14,
     });
   });
 
+  if (options.rateLimiter) {
+    app.use(
+      "/api/v1",
+      options.rateLimiter.middleware({
+        prefix: "ip",
+        limit: 300,
+        windowSeconds: 60,
+        key: (request) => request.ip ?? "unknown",
+      }),
+    );
+  }
+
+  if (options.security) {
+    if (options.rateLimiter) {
+      app.use(
+        "/api/v1/auth",
+        options.rateLimiter.middleware({
+          prefix: "authentication",
+          limit: 10,
+          windowSeconds: 15 * 60,
+          key: (request) => request.ip ?? "unknown",
+          failClosed: true,
+        }),
+      );
+    }
+    app.use("/api/v1", createPublicAuthRouter(options.security, options.secureCookies ?? false));
+    app.use("/api/v1", authenticateRequests(options.security));
+    if (options.rateLimiter) {
+      app.use(
+        "/api/v1",
+        options.rateLimiter.middleware({
+          prefix: "organization",
+          limit: async (request) => {
+            const organizationId = /^\/organizations\/([^/]+)/.exec(request.path)?.[1];
+            return organizationId
+              ? ((await options.security!.getOrganizationQuota(organizationId))
+                  ?.requestsPerMinute ?? 1_200)
+              : 300;
+          },
+          windowSeconds: 60,
+          key: (request) =>
+            /^\/organizations\/([^/]+)/.exec(request.path)?.[1] ?? request.principal!.user.id,
+        }),
+      );
+      app.use("/api/v1", (request, response, next) => {
+        if (request.method !== "POST" || !/\/runs$/.test(request.path)) return next();
+        return options.rateLimiter!.middleware({
+          prefix: "runs-daily",
+          limit: async (innerRequest) => {
+            const organizationId = /^\/organizations\/([^/]+)/.exec(innerRequest.path)?.[1];
+            return organizationId
+              ? ((await options.security!.getOrganizationQuota(organizationId))?.runsPerDay ?? 100)
+              : 0;
+          },
+          windowSeconds: 86_400,
+          key: (innerRequest) =>
+            /^\/organizations\/([^/]+)/.exec(innerRequest.path)?.[1] ?? "unknown",
+          failClosed: true,
+        })(request, response, next);
+      });
+    }
+    app.use("/api/v1", requireCsrf(options.security));
+    app.use("/api/v1", authorizeTenantRequests(options.security));
+    app.use("/api/v1", createSecurityRouter(options.security, options.secureCookies ?? false));
+  }
+
   if (options.controlPlane) {
-    app.use("/api/v1", createControlPlaneRouter(options.controlPlane));
+    app.use("/api/v1", createControlPlaneRouter(options.controlPlane, options.security));
     app.use("/api/v1", createWorkflowRouter(options.controlPlane));
   }
   if (options.datasets) {
     app.use("/api/v1", createDatasetRouter(options.datasets));
   }
   if (options.runs && options.runOutbox) {
-    app.use("/api/v1", createRunRouter(options.runs, options.runOutbox, options.artifactReader));
+    app.use(
+      "/api/v1",
+      createRunRouter(options.runs, options.runOutbox, options.artifactReader, options.security),
+    );
   }
   if (options.controlPlane && options.recorder) {
     app.use("/api/v1", createRecorderRouter(options.controlPlane, options.recorder));
@@ -152,6 +228,27 @@ export function createApp(options: AppOptions = {}): Express {
 }
 
 function mapError(error: unknown, requestId: string): { status: number; payload: ApiError } {
+  if (error instanceof SecurityError) {
+    const statusByCode = {
+      AUTHENTICATION_REQUIRED: 401,
+      INVALID_CREDENTIALS: 401,
+      ACCESS_DENIED: 403,
+      CONFLICT: 409,
+      NOT_FOUND: 404,
+    } as const;
+    const apiCode =
+      error.code === "AUTHENTICATION_REQUIRED" || error.code === "INVALID_CREDENTIALS"
+        ? "AUTHENTICATION_ERROR"
+        : error.code === "ACCESS_DENIED"
+          ? "AUTHORIZATION_ERROR"
+          : error.code === "NOT_FOUND"
+            ? "RESOURCE_NOT_FOUND"
+            : "CONFLICT";
+    return {
+      status: statusByCode[error.code],
+      payload: { error: { code: apiCode, message: error.message, requestId } },
+    };
+  }
   if (error instanceof DomainError) {
     const statusByCode = {
       AUTHENTICATION_ERROR: 401,
@@ -228,7 +325,7 @@ const traceRequest: RequestHandler = (request, response, next) => {
     span.setAttributes({
       "http.request.method": request.method,
       "url.path": request.path,
-      "flits.request.id": String(request.id),
+      "autrilo.request.id": String(request.id),
     });
     response.on("finish", () => {
       span.setAttribute("http.response.status_code", response.statusCode);

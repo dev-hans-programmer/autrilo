@@ -1,9 +1,11 @@
 import {
+  bigint,
   foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   timestamp,
   text,
   unique,
@@ -11,10 +13,48 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import type { WorkflowDefinition } from "@flits/workflow";
-import type { DatasetDefinition } from "@flits/dataset";
-import type { RunManifest } from "@flits/domain";
-import type { PersistedRecorderState } from "@flits/contracts";
+import type { WorkflowDefinition } from "@autrilo/workflow";
+import type { DatasetDefinition } from "@autrilo/dataset";
+import type { RunManifest } from "@autrilo/domain";
+import type { PersistedRecorderState } from "@autrilo/contracts";
+import type { ProjectRole } from "@autrilo/security";
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey(),
+    email: varchar("email", { length: 320 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    passwordHash: text("password_hash").notNull(),
+    status: varchar("status", { length: 32 }).notNull().default("active"),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [uniqueIndex("users_email_unique").on(table.email)],
+);
+
+export const userSessions = pgTable(
+  "user_sessions",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    csrfHash: varchar("csrf_hash", { length: 64 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "date" }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    ipAddress: varchar("ip_address", { length: 64 }),
+    userAgent: varchar("user_agent", { length: 500 }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("user_sessions_token_hash_unique").on(table.tokenHash),
+    index("user_sessions_user_expiry_idx").on(table.userId, table.expiresAt),
+  ],
+);
 
 export const organizations = pgTable(
   "organizations",
@@ -43,6 +83,140 @@ export const projects = pgTable(
     unique("projects_organization_id_id_unique").on(table.organizationId, table.id),
   ],
 );
+
+export const organizationMemberships = pgTable(
+  "organization_memberships",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 32 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId] }),
+    index("organization_memberships_user_idx").on(table.userId, table.organizationId),
+  ],
+);
+
+export const projectMemberships = pgTable(
+  "project_memberships",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 32 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId] }),
+    index("project_memberships_user_idx").on(table.userId, table.projectId),
+    foreignKey({
+      name: "project_memberships_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const organizationInvitations = pgTable(
+  "organization_invitations",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 320 }).notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    organizationRole: varchar("organization_role", { length: 32 }).notNull(),
+    projectRoles: jsonb("project_roles")
+      .$type<Array<{ projectId: string; role: ProjectRole }>>()
+      .notNull()
+      .default([]),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "date" }),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("organization_invitations_token_unique").on(table.tokenHash),
+    index("organization_invitations_org_created_idx").on(table.organizationId, table.createdAt),
+  ],
+);
+
+export const vaultSecrets = pgTable(
+  "vault_secrets",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    iv: varchar("iv", { length: 64 }).notNull(),
+    authTag: varchar("auth_tag", { length: 64 }).notNull(),
+    keyVersion: integer("key_version").notNull().default(1),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("vault_secrets_project_name_unique").on(table.projectId, table.name),
+    index("vault_secrets_scope_idx").on(table.organizationId, table.projectId),
+    foreignKey({
+      name: "vault_secrets_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const retentionPolicies = pgTable(
+  "retention_policies",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    runDays: integer("run_days").notNull().default(90),
+    artifactDays: integer("artifact_days").notNull().default(30),
+    auditDays: integer("audit_days").notNull().default(365),
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.projectId] }),
+    foreignKey({
+      name: "retention_policies_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const organizationQuotas = pgTable("organization_quotas", {
+  organizationId: uuid("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  requestsPerMinute: integer("requests_per_minute").notNull().default(1_200),
+  runsPerDay: integer("runs_per_day").notNull().default(100),
+  concurrentRuns: integer("concurrent_runs").notNull().default(5),
+  storageBytes: bigint("storage_bytes", { mode: "number" }).notNull().default(10_737_418_240),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+});
 
 export const applications = pgTable(
   "applications",
@@ -555,9 +729,40 @@ export const auditEvents = pgTable(
   ],
 );
 
+export const securityAuditEvents = pgTable(
+  "security_audit_events",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id"),
+    projectId: uuid("project_id"),
+    actorId: uuid("actor_id"),
+    action: varchar("action", { length: 120 }).notNull(),
+    outcome: varchar("outcome", { length: 20 }).notNull(),
+    resourceType: varchar("resource_type", { length: 120 }).notNull(),
+    resourceId: uuid("resource_id"),
+    ipAddress: varchar("ip_address", { length: 64 }),
+    userAgent: varchar("user_agent", { length: 500 }),
+    requestId: varchar("request_id", { length: 255 }).notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("security_audit_org_created_idx").on(table.organizationId, table.createdAt),
+    index("security_audit_actor_created_idx").on(table.actorId, table.createdAt),
+  ],
+);
+
 export const schema = {
+  users,
+  userSessions,
   organizations,
   projects,
+  organizationMemberships,
+  projectMemberships,
+  organizationInvitations,
+  vaultSecrets,
+  retentionPolicies,
+  organizationQuotas,
   applications,
   applicationVersions,
   environments,
@@ -574,4 +779,5 @@ export const schema = {
   runArtifacts,
   outboxEvents,
   auditEvents,
+  securityAuditEvents,
 };

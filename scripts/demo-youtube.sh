@@ -10,7 +10,7 @@ RUN_TIMEOUT_SECONDS=${RUN_TIMEOUT_SECONDS:-180}
 SEARCH_QUERY=${SEARCH_QUERY:-Playwright tutorial}
 EXPECTED_TEXT=${EXPECTED_TEXT:-Playwright}
 DEMO_SUFFIX=$(date +%Y%m%d%H%M%S)-$$
-DEV_LOG=${DEV_LOG:-/tmp/flits-youtube-demo-${DEMO_SUFFIX}.log}
+DEV_LOG=${DEV_LOG:-/tmp/autrilo-youtube-demo-${DEMO_SUFFIX}.log}
 DEV_PID=""
 
 log() {
@@ -59,7 +59,7 @@ wait_for_url() {
 }
 
 configured_database_is_ready() {
-  pnpm --filter @flits/persistence exec node \
+  pnpm --filter @autrilo/persistence exec node \
     --env-file-if-exists=../../.env \
     --input-type=module \
     --eval 'import pg from "pg"; const client = new pg.Client({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 2000}); try { await client.connect(); await client.query("select 1"); process.exitCode = 0; } catch { process.exitCode = 1; } finally { await client.end().catch(() => {}); }' \
@@ -75,7 +75,7 @@ api_request() {
     --show-error
     --fail-with-body
     --request "$method"
-    --header "x-flits-actor-id: $ACTOR_ID"
+    --header "x-autrilo-actor-id: $ACTOR_ID"
   )
 
   if [[ -n "$payload" ]]; then
@@ -127,7 +127,7 @@ else
   postgres_ready=false
   for attempt in {1..60}; do
     if docker compose -f infra/compose.yaml exec -T postgres \
-      pg_isready -U flits -d flits >/dev/null 2>&1; then
+      pg_isready -U autrilo -d autrilo >/dev/null 2>&1; then
       postgres_ready=true
       break
     fi
@@ -291,7 +291,7 @@ run=$(curl \
   --fail-with-body \
   --request POST \
   --header "Content-Type: application/json" \
-  --header "x-flits-actor-id: $ACTOR_ID" \
+  --header "x-autrilo-actor-id: $ACTOR_ID" \
   --header "Idempotency-Key: youtube-demo-$DEMO_SUFFIX" \
   --data-binary "$run_payload" \
   "$API_BASE$project_path/runs")

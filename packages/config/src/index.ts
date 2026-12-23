@@ -13,29 +13,40 @@ const trueByDefaultBoolean = z
 const commonEnvironmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
-  DATABASE_URL: z.url().default("postgresql://flits:flits@127.0.0.1:5432/flits"),
+  DATABASE_URL: z.url().default("postgresql://autrilo:autrilo@127.0.0.1:5432/autrilo"),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().max(100).default(10),
   DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
-  REDIS_URL: z.url().default("redis://:flits@127.0.0.1:6379"),
+  REDIS_URL: z.url().default("redis://:autrilo@127.0.0.1:6379"),
   OTEL_SDK_DISABLED: booleanFromEnvironment,
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default("http://127.0.0.1:4318"),
   AUTH_STATE_ENCRYPTION_KEY: z
     .string()
     .min(32)
-    .default("flits-development-auth-state-key-change-me"),
+    .default("autrilo-development-auth-state-key-change-me"),
+  SECRET_VAULT_MASTER_KEY: z
+    .string()
+    .min(32)
+    .default("autrilo-development-vault-master-key-change-me"),
 });
 
 const apiEnvironmentSchema = commonEnvironmentSchema.extend({
   API_HOST: z.string().default("127.0.0.1"),
   API_PORT: z.coerce.number().int().positive().max(65_535).default(3000),
+  SESSION_TTL_MS: z.coerce
+    .number()
+    .int()
+    .min(300_000)
+    .default(7 * 24 * 60 * 60_000),
+  ARTIFACT_SIGNING_KEY: z.string().min(32).default("autrilo-development-artifact-signing-key"),
+  SECURE_COOKIES: booleanFromEnvironment,
   RUN_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(250).default(1_000),
   RUN_DISPATCH_BATCH_SIZE: z.coerce.number().int().positive().max(1_000).default(50),
   ARTIFACT_STORE: z.enum(["object", "filesystem"]).default("object"),
   ARTIFACT_ROOT: z.string().min(1).default("./data/artifacts"),
   OBJECT_STORAGE_ENDPOINT: z.url().default("http://127.0.0.1:9000"),
-  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
-  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
-  OBJECT_STORAGE_BUCKET: z.string().min(3).max(63).default("flits-artifacts"),
+  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("autrilo"),
+  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("autrilo-local-only"),
+  OBJECT_STORAGE_BUCKET: z.string().min(3).max(63).default("autrilo-artifacts"),
   RECORDER_BROWSER_HEADLESS: trueByDefaultBoolean,
   RECORDER_BROWSER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
   RECORDER_SESSION_TTL_MS: z.coerce
@@ -57,14 +68,14 @@ const workerEnvironmentSchema = commonEnvironmentSchema.extend({
   ARTIFACT_STORE: z.enum(["object", "filesystem"]).default("object"),
   ARTIFACT_ROOT: z.string().min(1).default("./data/artifacts"),
   OBJECT_STORAGE_ENDPOINT: z.url().default("http://127.0.0.1:9000"),
-  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
-  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
+  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("autrilo"),
+  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("autrilo-local-only"),
   OBJECT_STORAGE_BUCKET: z
     .string()
     .min(3)
     .max(63)
     .regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/)
-    .default("flits-artifacts"),
+    .default("autrilo-artifacts"),
 });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
@@ -72,6 +83,11 @@ export type WorkerConfig = ReturnType<typeof loadWorkerConfig>;
 
 export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
   const parsed = apiEnvironmentSchema.parse(environment);
+  assertProductionKeys(parsed.NODE_ENV, {
+    AUTH_STATE_ENCRYPTION_KEY: parsed.AUTH_STATE_ENCRYPTION_KEY,
+    SECRET_VAULT_MASTER_KEY: parsed.SECRET_VAULT_MASTER_KEY,
+    ARTIFACT_SIGNING_KEY: parsed.ARTIFACT_SIGNING_KEY,
+  });
 
   return {
     nodeEnv: parsed.NODE_ENV,
@@ -83,8 +99,12 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     telemetryDisabled: parsed.OTEL_SDK_DISABLED,
     telemetryEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
     authStateEncryptionKey: parsed.AUTH_STATE_ENCRYPTION_KEY,
+    secretVaultMasterKey: parsed.SECRET_VAULT_MASTER_KEY,
     host: parsed.API_HOST,
     port: parsed.API_PORT,
+    sessionTtlMs: parsed.SESSION_TTL_MS,
+    artifactSigningKey: parsed.ARTIFACT_SIGNING_KEY,
+    secureCookies: parsed.NODE_ENV === "production" || parsed.SECURE_COOKIES,
     runDispatchIntervalMs: parsed.RUN_DISPATCH_INTERVAL_MS,
     runDispatchBatchSize: parsed.RUN_DISPATCH_BATCH_SIZE,
     artifactStore: parsed.ARTIFACT_STORE,
@@ -102,6 +122,10 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
 
 export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
   const parsed = workerEnvironmentSchema.parse(environment);
+  assertProductionKeys(parsed.NODE_ENV, {
+    AUTH_STATE_ENCRYPTION_KEY: parsed.AUTH_STATE_ENCRYPTION_KEY,
+    SECRET_VAULT_MASTER_KEY: parsed.SECRET_VAULT_MASTER_KEY,
+  });
 
   return {
     nodeEnv: parsed.NODE_ENV,
@@ -113,6 +137,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     telemetryDisabled: parsed.OTEL_SDK_DISABLED,
     telemetryEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
     authStateEncryptionKey: parsed.AUTH_STATE_ENCRYPTION_KEY,
+    secretVaultMasterKey: parsed.SECRET_VAULT_MASTER_KEY,
     healthHost: parsed.WORKER_HEALTH_HOST,
     healthPort: parsed.WORKER_HEALTH_PORT,
     heartbeatIntervalMs: parsed.WORKER_HEARTBEAT_INTERVAL_MS,
@@ -127,4 +152,16 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     objectStorageSecretKey: parsed.OBJECT_STORAGE_SECRET_KEY,
     objectStorageBucket: parsed.OBJECT_STORAGE_BUCKET,
   } as const;
+}
+
+function assertProductionKeys(
+  environment: "development" | "test" | "production",
+  keys: Record<string, string>,
+) {
+  if (environment !== "production") return;
+  for (const [name, value] of Object.entries(keys)) {
+    if (value.includes("development") || value.includes("replace-with")) {
+      throw new Error(`${name} must be replaced before production startup`);
+    }
+  }
 }

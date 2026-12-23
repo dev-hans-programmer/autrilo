@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
 
@@ -7,6 +7,7 @@ import { Client } from "minio";
 
 export interface ArtifactContentReader {
   open(storageKey: string): Promise<Readable>;
+  remove(storageKey: string): Promise<void>;
 }
 
 export class FileArtifactContentReader implements ArtifactContentReader {
@@ -21,6 +22,14 @@ export class FileArtifactContentReader implements ArtifactContentReader {
     if (!target.startsWith(`${this.root}/`)) throw new Error("Artifact path escaped its root");
     await access(target);
     return createReadStream(target);
+  }
+
+  async remove(storageKey: string): Promise<void> {
+    const target = resolve(this.root, storageKey);
+    if (!target.startsWith(`${this.root}/`)) throw new Error("Artifact path escaped its root");
+    await unlink(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
   }
 }
 
@@ -48,5 +57,9 @@ export class ObjectArtifactContentReader implements ArtifactContentReader {
 
   open(storageKey: string): Promise<Readable> {
     return this.client.getObject(this.options.bucket, storageKey);
+  }
+
+  async remove(storageKey: string): Promise<void> {
+    await this.client.removeObject(this.options.bucket, storageKey);
   }
 }

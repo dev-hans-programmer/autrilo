@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { datasetDefinitionSchema } from "@flits/dataset";
-import { workflowDefinitionSchema } from "@flits/workflow";
+import { datasetDefinitionSchema } from "@autrilo/dataset";
+import { workflowDefinitionSchema } from "@autrilo/workflow";
 
 import { identifierSchema } from "./control-plane.js";
 

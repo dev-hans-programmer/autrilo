@@ -1,4 +1,4 @@
-import { workflowDefinitionSchema } from "@flits/workflow";
+import { workflowDefinitionSchema } from "@autrilo/workflow";
 import { z } from "zod";
 
 import { displayNameSchema, identifierSchema, slugSchema } from "./control-plane.js";

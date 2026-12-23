@@ -14,15 +14,15 @@ import {
   runListResponseSchema,
   workflowPublicationSchema,
   workflowSchema,
-} from "@flits/contracts";
+} from "@autrilo/contracts";
 import {
   ControlPlaneService,
   DatasetService,
   RunOutboxDispatcher,
   RunService,
   type RunDispatchQueue,
-} from "@flits/domain";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
+} from "@autrilo/domain";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -72,7 +72,10 @@ describe("run orchestration API", () => {
       datasets,
       runs,
       runOutbox,
-      artifactReader: { open: async () => Readable.from([Buffer.from([1, 2, 3])]) },
+      artifactReader: {
+        open: async () => Readable.from([Buffer.from([1, 2, 3])]),
+        remove: async () => undefined,
+      },
     });
     ({ runPath, runRequest } = await bootstrapPublishedResources());
   });
@@ -80,7 +83,7 @@ describe("run orchestration API", () => {
   it("captures an immutable manifest and dispatches the run through the outbox", async () => {
     const response = await request(app)
       .post(runPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("Idempotency-Key", "youtube-search-001")
       .send(runRequest)
       .expect(202);
@@ -128,7 +131,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(configurationPath)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({
             applicationId: runRequest.applicationId,
             name: "Desktop smoke",
@@ -153,7 +156,7 @@ describe("run orchestration API", () => {
     const submit = () =>
       request(app)
         .post(runPath)
-        .set("x-flits-actor-id", actorId)
+        .set("x-autrilo-actor-id", actorId)
         .set("Idempotency-Key", "stable-key")
         .send(runRequest);
     const first = runCreationSchema.parse((await submit().expect(202)).body);
@@ -165,7 +168,7 @@ describe("run orchestration API", () => {
 
     const conflict = await request(app)
       .post(runPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("Idempotency-Key", "stable-key")
       .send({ ...runRequest, dataset: undefined })
       .expect(409);
@@ -177,7 +180,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(runPath)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .set("Idempotency-Key", "artifact-content")
           .send(runRequest)
           .expect(202)
@@ -233,7 +236,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(runPath)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .set("Idempotency-Key", "first")
           .send(runRequest)
           .expect(202)
@@ -241,7 +244,7 @@ describe("run orchestration API", () => {
     );
     await request(app)
       .post(runPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("Idempotency-Key", "second")
       .send(runRequest)
       .expect(202);
@@ -273,11 +276,15 @@ describe("run orchestration API", () => {
   });
 
   it("requires an idempotency key and every explicitly selected publication", async () => {
-    await request(app).post(runPath).set("x-flits-actor-id", actorId).send(runRequest).expect(400);
+    await request(app)
+      .post(runPath)
+      .set("x-autrilo-actor-id", actorId)
+      .send(runRequest)
+      .expect(400);
 
     const missingDataset = await request(app)
       .post(runPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("Idempotency-Key", "missing-dataset")
       .send({
         ...runRequest,
@@ -292,7 +299,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post("/api/v1/organizations")
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({ slug: "demo", name: "Demo" })
           .expect(201)
       ).body,
@@ -301,7 +308,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`/api/v1/organizations/${organization.id}/projects`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({ slug: "web", name: "Web" })
           .expect(201)
       ).body,
@@ -311,7 +318,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${projectPath}/applications`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({
             slug: "youtube",
             name: "YouTube",
@@ -325,12 +332,14 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${applicationPath}/environments`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({
             name: "production",
             baseUrl: "https://youtube.com",
             variables: { locale: "en-IN" },
-            secretReferences: { account: "vault://youtube/account" },
+            secretReferences: {
+              account: `vault://${organization.id}/${project.id}/${randomUUID()}`,
+            },
           })
           .expect(201)
       ).body,
@@ -339,7 +348,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${applicationPath}/workflows`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({
             slug: "search",
             name: "Search",
@@ -352,7 +361,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${applicationPath}/workflows/${workflow.id}/publish`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({ expectedRevision: 1 })
           .expect(201)
       ).body,
@@ -361,7 +370,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${projectPath}/datasets`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({
             slug: "queries",
             name: "Queries",
@@ -374,7 +383,7 @@ describe("run orchestration API", () => {
       (
         await request(app)
           .post(`${projectPath}/datasets/${dataset.id}/publish`)
-          .set("x-flits-actor-id", actorId)
+          .set("x-autrilo-actor-id", actorId)
           .send({ expectedRevision: 1 })
           .expect(201)
       ).body,

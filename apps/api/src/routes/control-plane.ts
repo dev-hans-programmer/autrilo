@@ -5,18 +5,28 @@ import {
   createProjectRequestSchema,
   identifierSchema,
   registerApplicationRequestSchema,
-} from "@flits/contracts";
-import { DomainError, type ControlPlaneService, type MutationContext } from "@flits/domain";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+} from "@autrilo/contracts";
+import { DomainError, type ControlPlaneService, type MutationContext } from "@autrilo/domain";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
+import type { SecurityService } from "@autrilo/security";
 import { Router, type Request } from "express";
 
-const tracer = getTracer("@flits/api/control-plane");
+const tracer = getTracer("@autrilo/api/control-plane");
 
-export function createControlPlaneRouter(service: ControlPlaneService): Router {
+export function createControlPlaneRouter(
+  service: ControlPlaneService,
+  security?: SecurityService,
+): Router {
   const router = Router();
 
   router.get("/organizations", async (request, response) => {
     const query = applicationListQuerySchema.parse(request.query);
+    if (security && request.principal) {
+      response
+        .status(200)
+        .json({ items: await security.listOrganizations(request.principal.user.id) });
+      return;
+    }
     response.status(200).json(
       await service.listOrganizations({
         limit: query.limit,
@@ -30,6 +40,9 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
       createOrganizationRequestSchema.parse(request.body),
       mutationContext(request),
     );
+    if (security && request.principal) {
+      await security.addOrganizationOwner(organization.id, request.principal.user.id);
+    }
     response.status(201).json(organization);
   });
 
@@ -46,12 +59,25 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
   router.get("/organizations/:organizationId/projects", async (request, response) => {
     const organizationId = identifierSchema.parse(request.params.organizationId);
     const query = applicationListQuerySchema.parse(request.query);
-    response.status(200).json(
-      await service.listProjects(organizationId, {
-        limit: query.limit,
-        cursor: query.cursor,
-      }),
-    );
+    const page = await service.listProjects(organizationId, {
+      limit: query.limit,
+      cursor: query.cursor,
+    });
+    if (security && request.principal) {
+      const allowed = await security.listAccessibleProjectIds(
+        organizationId,
+        request.principal.user.id,
+      );
+      response
+        .status(200)
+        .json(
+          allowed === null
+            ? page
+            : { ...page, items: page.items.filter((item) => allowed.includes(item.id)) },
+        );
+      return;
+    }
+    response.status(200).json(page);
   });
 
   router.post(
@@ -69,10 +95,10 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
             mutationContext(request),
           );
           span.setAttributes({
-            "flits.organization.id": organizationId,
-            "flits.project.id": projectId,
-            "flits.application.id": result.application.id,
-            "flits.application.version": result.version.version,
+            "autrilo.organization.id": organizationId,
+            "autrilo.project.id": projectId,
+            "autrilo.application.id": result.application.id,
+            "autrilo.application.version": result.version.version,
           });
           return result;
         } catch (error) {
@@ -160,12 +186,25 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
 }
 
 export function mutationContext(request: Request): MutationContext {
-  const actorId = request.header("x-flits-actor-id")?.trim();
+  if (request.principal) {
+    return {
+      actorId: request.principal.user.id,
+      requestId: String(request.id),
+      ipAddress: request.ip,
+      userAgent: request.header("user-agent"),
+    };
+  }
+  const actorId = request.header("x-autrilo-actor-id")?.trim();
   if (!actorId || actorId.length > 255) {
     throw new DomainError(
       "AUTHENTICATION_ERROR",
-      "The x-flits-actor-id header must contain 1 to 255 characters for mutations",
+      "The x-autrilo-actor-id header must contain 1 to 255 characters for mutations",
     );
   }
-  return { actorId, requestId: String(request.id) };
+  return {
+    actorId,
+    requestId: String(request.id),
+    ipAddress: request.ip,
+    userAgent: request.header("user-agent"),
+  };
 }

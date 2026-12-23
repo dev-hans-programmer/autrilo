@@ -92,7 +92,7 @@ export interface EnvironmentPage {
   items: Environment[];
   nextCursor?: string;
 }
-import type { WorkflowDefinition } from "@flits/workflow";
+import type { WorkflowDefinition } from "@autrilo/workflow";
 
 export interface Workflow {
   id: string;

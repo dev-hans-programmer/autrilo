@@ -4,15 +4,15 @@ import {
   publishWorkflowRequestSchema,
   updateWorkflowDraftRequestSchema,
   workflowListQuerySchema,
-} from "@flits/contracts";
-import type { ControlPlaneService, WorkflowIdentity, WorkflowScope } from "@flits/domain";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+} from "@autrilo/contracts";
+import type { ControlPlaneService, WorkflowIdentity, WorkflowScope } from "@autrilo/domain";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
 import { Router, type Request } from "express";
 import { z } from "zod";
 
 import { mutationContext } from "./control-plane.js";
 
-const tracer = getTracer("@flits/api/workflows");
+const tracer = getTracer("@autrilo/api/workflows");
 const versionSchema = z.coerce.number().int().positive();
 
 export function createWorkflowRouter(service: ControlPlaneService): Router {
@@ -97,10 +97,10 @@ async function observed<T>(
   return tracer.startActiveSpan(name, async (span) => {
     try {
       span.setAttributes({
-        "flits.organization.id": scope.organizationId,
-        "flits.project.id": scope.projectId,
-        "flits.application.id": scope.applicationId,
-        ...(scope.workflowId ? { "flits.workflow.id": scope.workflowId } : {}),
+        "autrilo.organization.id": scope.organizationId,
+        "autrilo.project.id": scope.projectId,
+        "autrilo.application.id": scope.applicationId,
+        ...(scope.workflowId ? { "autrilo.workflow.id": scope.workflowId } : {}),
       });
       return await operation();
     } catch (error) {

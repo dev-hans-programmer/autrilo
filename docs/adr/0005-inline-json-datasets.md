@@ -9,7 +9,7 @@ Runs need reproducible input data, while users need to author JSON manually now 
 
 ## Decision
 
-Introduce a versioned `@flits/dataset` contract for small inline JSON row sets. Enforce consistent top-level fields, bounded row count, payload size and nesting. Drafts use optimistic revisions; publication stores an immutable snapshot, canonical SHA-256 hash and summary metadata.
+Introduce a versioned `@autrilo/dataset` contract for small inline JSON row sets. Enforce consistent top-level fields, bounded row count, payload size and nesting. Drafts use optimistic revisions; publication stores an immutable snapshot, canonical SHA-256 hash and summary metadata.
 
 Keep inline definitions in PostgreSQL. Future CSV, Excel and large inputs will use import adapters and object storage while preserving the same dataset/version identity model.
 

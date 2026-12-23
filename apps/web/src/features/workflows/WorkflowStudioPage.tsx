@@ -1,4 +1,4 @@
-import type { Locator, WorkflowDefinition, WorkflowStep } from "@flits/contracts";
+import type { Locator, WorkflowDefinition, WorkflowStep } from "@autrilo/contracts";
 import { useEffect, useState } from "react";
 
 import { Icon } from "../../components/Icon.js";

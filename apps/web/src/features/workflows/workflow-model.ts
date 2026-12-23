@@ -1,4 +1,4 @@
-import type { Locator, WorkflowDefinition, WorkflowStep } from "@flits/contracts";
+import type { Locator, WorkflowDefinition, WorkflowStep } from "@autrilo/contracts";
 
 export const stepTypes: WorkflowStep["type"][] = [
   "goto",

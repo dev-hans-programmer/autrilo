@@ -4,9 +4,9 @@ import {
   datasetSchema,
   organizationSchema,
   projectSchema,
-} from "@flits/contracts";
-import { ControlPlaneService, DatasetService } from "@flits/domain";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
+} from "@autrilo/contracts";
+import { ControlPlaneService, DatasetService } from "@autrilo/domain";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -46,14 +46,14 @@ describe("dataset authoring API", () => {
     };
     const updateResponse = await request(app)
       .put(`${collectionPath}/${created.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, definition: revisedDefinition })
       .expect(200);
     expect(datasetSchema.parse(updateResponse.body).draftRevision).toBe(2);
 
     const publishResponse = await request(app)
       .post(`${collectionPath}/${created.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("x-request-id", "publish-search-data-v1")
       .send({ expectedRevision: 2 })
       .expect(201);
@@ -91,7 +91,7 @@ describe("dataset authoring API", () => {
     });
     const response = await request(app)
       .post(`${collectionPath}/${dataset.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1 })
       .expect(400);
 
@@ -104,7 +104,7 @@ describe("dataset authoring API", () => {
   it("rejects inconsistent rows, stale edits and duplicate publication", async () => {
     const invalid = await request(app)
       .post(collectionPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({
         slug: "invalid",
         name: "Invalid",
@@ -116,24 +116,24 @@ describe("dataset authoring API", () => {
     const dataset = await createDataset("search", "Search", searchRows);
     await request(app)
       .put(`${collectionPath}/${dataset.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, definition: searchRows })
       .expect(200);
     const stale = await request(app)
       .put(`${collectionPath}/${dataset.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, definition: searchRows })
       .expect(409);
     expect(stale.body.error.details.currentRevision).toBe(2);
 
     await request(app)
       .post(`${collectionPath}/${dataset.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 2 })
       .expect(201);
     const duplicate = await request(app)
       .post(`${collectionPath}/${dataset.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 2 })
       .expect(409);
     expect(duplicate.body.error.message).toContain("already published");
@@ -167,7 +167,7 @@ describe("dataset authoring API", () => {
     const publish = async (datasetId: string) => {
       const response = await request(app)
         .post(`${collectionPath}/${datasetId}/publish`)
-        .set("x-flits-actor-id", actorId)
+        .set("x-autrilo-actor-id", actorId)
         .send({ expectedRevision: 1 })
         .expect(201);
       return datasetPublicationSchema.parse(response.body);
@@ -185,7 +185,7 @@ describe("dataset authoring API", () => {
   ) {
     const response = await request(app)
       .post(collectionPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug, name, definition })
       .expect(201);
     return datasetSchema.parse(response.body);
@@ -194,13 +194,13 @@ describe("dataset authoring API", () => {
   async function bootstrapProject(): Promise<string> {
     const organizationResponse = await request(app)
       .post("/api/v1/organizations")
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "demo", name: "Demo" })
       .expect(201);
     const organization = organizationSchema.parse(organizationResponse.body);
     const projectResponse = await request(app)
       .post(`/api/v1/organizations/${organization.id}/projects`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "web", name: "Web" })
       .expect(201);
     const project = projectSchema.parse(projectResponse.body);

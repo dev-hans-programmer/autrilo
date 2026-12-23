@@ -20,7 +20,7 @@ afterEach(async () => {
 
 describe("filesystem artifact store", () => {
   it("writes checksum-addressed metadata beneath its configured root", async () => {
-    const root = await mkdtemp(join(tmpdir(), "flits-artifacts-"));
+    const root = await mkdtemp(join(tmpdir(), "autrilo-artifacts-"));
     temporaryDirectories.push(root);
     const store = new FileArtifactStore(root);
     const bytes = new Uint8Array([1, 2, 3]);
@@ -46,7 +46,7 @@ describe("filesystem artifact store", () => {
   });
 
   it("rejects unsafe extensions", async () => {
-    const root = await mkdtemp(join(tmpdir(), "flits-artifacts-"));
+    const root = await mkdtemp(join(tmpdir(), "autrilo-artifacts-"));
     temporaryDirectories.push(root);
     const store = new FileArtifactStore(root);
 

@@ -1,14 +1,14 @@
-import { loadWorkerConfig } from "@flits/config";
-import { createLogger, startTelemetry } from "@flits/observability";
+import { loadWorkerConfig } from "@autrilo/config";
+import { createLogger, startTelemetry } from "@autrilo/observability";
 
 const config = loadWorkerConfig();
 const bootstrapLogger = createLogger({
-  serviceName: "flits-worker",
+  serviceName: "autrilo-worker",
   environment: config.nodeEnv,
   level: config.logLevel,
 });
 const telemetry = await startTelemetry({
-  serviceName: "flits-worker",
+  serviceName: "autrilo-worker",
   endpoint: config.telemetryEndpoint,
   disabled: config.telemetryDisabled,
 });

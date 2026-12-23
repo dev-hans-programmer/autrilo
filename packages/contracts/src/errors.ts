@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const errorCodeSchema = z.enum([
   "AUTHENTICATION_ERROR",
+  "AUTHORIZATION_ERROR",
+  "RATE_LIMITED",
   "VALIDATION_ERROR",
   "RESOURCE_NOT_FOUND",
   "CONFLICT",

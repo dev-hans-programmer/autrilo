@@ -1,5 +1,5 @@
 {
-  "name": "@flits/worker",
+  "name": "@autrilo/worker",
   "version": "0.7.0",
   "private": true,
   "type": "module",
@@ -11,15 +11,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flits/config": "workspace:*",
-    "@flits/contracts": "workspace:*",
-    "@flits/dataset": "workspace:*",
-    "@flits/domain": "workspace:*",
-    "@flits/execution": "workspace:*",
-    "@flits/observability": "workspace:*",
-    "@flits/persistence": "workspace:*",
-    "@flits/queue": "workspace:*",
-    "@flits/workflow": "workspace:*",
+    "@autrilo/config": "workspace:*",
+    "@autrilo/contracts": "workspace:*",
+    "@autrilo/dataset": "workspace:*",
+    "@autrilo/domain": "workspace:*",
+    "@autrilo/execution": "workspace:*",
+    "@autrilo/observability": "workspace:*",
+    "@autrilo/persistence": "workspace:*",
+    "@autrilo/queue": "workspace:*",
+    "@autrilo/security": "workspace:*",
+    "@autrilo/workflow": "workspace:*",
     "minio": "8.0.7",
     "playwright": "1.66.1"
   }

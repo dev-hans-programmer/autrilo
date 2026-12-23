@@ -1,4 +1,4 @@
-import type { Locator } from "@flits/workflow";
+import type { Locator } from "@autrilo/workflow";
 import { describe, expect, it } from "vitest";
 
 import { executeWorkflow, type BrowserSession } from "../src/index.js";

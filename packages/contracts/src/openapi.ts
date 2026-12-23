@@ -60,9 +60,29 @@ import {
   recordedStepSchema,
   updateRecordedStepsRequestSchema,
 } from "./recorder.js";
+import {
+  authResponseSchema,
+  createInvitationRequestSchema,
+  invitationCreatedSchema,
+  invitationMetadataSchema,
+  invitationPreviewSchema,
+  loginRequestSchema,
+  registerRequestSchema,
+  sessionResponseSchema,
+  retentionPolicyRequestSchema,
+  retentionPolicySchema,
+  vaultSecretMetadataSchema,
+  putSecretRequestSchema,
+} from "./security.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
 const authStateResponseSchema = z.object({ authState: z.string() });
+const invitationTokenRequestSchema = z.object({ token: z.string().min(32).max(500) });
+const invitationAcceptResponseSchema = z.object({ organizationId: z.uuid() });
+const invitationListResponseSchema = z.object({ items: z.array(invitationMetadataSchema) });
+const rotateInvitationRequestSchema = z.object({
+  expiresInDays: z.number().int().min(1).max(30).default(7),
+});
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const jsonContent = (name: string) => ({
   "application/json": { schema: reference(name) },
@@ -76,11 +96,11 @@ const requestBody = (name: string) => ({
   content: jsonContent(name),
 });
 const actorHeader = {
-  name: "x-flits-actor-id",
+  name: "x-csrf-token",
   in: "header",
   required: true,
   schema: { type: "string", minLength: 1 },
-  description: "Temporary actor identity boundary; replaced by authenticated identity later.",
+  description: "Double-submit CSRF token required for cookie-authenticated mutations.",
 };
 const organizationId = pathParameter("organizationId");
 const projectId = pathParameter("projectId");
@@ -90,6 +110,7 @@ const datasetId = pathParameter("datasetId");
 const runId = pathParameter("runId");
 const artifactId = pathParameter("artifactId");
 const sessionId = pathParameter("sessionId");
+const invitationId = pathParameter("invitationId");
 const idempotencyHeader = {
   name: "Idempotency-Key",
   in: "header",
@@ -107,13 +128,70 @@ const versionParameter = {
 export const openApiDocument = {
   openapi: "3.1.0",
   info: {
-    title: "Flits Control Plane API",
-    version: "0.10.0",
+    title: "Autrilo Control Plane API",
+    version: "0.15.0",
     description:
       "UI-ready tenant discovery, authoring, orchestration and browser execution results.",
   },
   servers: [{ url: "/api/v1" }],
   paths: {
+    "/auth/register": {
+      post: {
+        operationId: "register",
+        tags: ["Identity"],
+        requestBody: requestBody("RegisterRequest"),
+        responses: {
+          "201": response("Registered and signed in", "AuthResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/auth/login": {
+      post: {
+        operationId: "login",
+        tags: ["Identity"],
+        requestBody: requestBody("LoginRequest"),
+        responses: {
+          "200": response("Signed in", "AuthResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/auth/session": {
+      get: {
+        operationId: "getSession",
+        tags: ["Identity"],
+        security: [{ sessionCookie: [] }],
+        responses: {
+          "200": response("Current session", "SessionResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/invitations/preview": {
+      post: {
+        operationId: "previewInvitation",
+        tags: ["Identity"],
+        requestBody: requestBody("InvitationTokenRequest"),
+        responses: {
+          "200": response("Invitation preview", "InvitationPreview"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/invitations/accept": {
+      post: {
+        operationId: "acceptInvitation",
+        tags: ["Identity"],
+        security: [{ sessionCookie: [] }],
+        parameters: [actorHeader],
+        requestBody: requestBody("InvitationTokenRequest"),
+        responses: {
+          "200": response("Invitation accepted", "InvitationAcceptResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
     "/health/ready": {
       get: {
         operationId: "getReadiness",
@@ -169,6 +247,54 @@ export const openApiDocument = {
         requestBody: requestBody("CreateProjectRequest"),
         responses: {
           "201": response("Created", "Project"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/invitations": {
+      get: {
+        operationId: "listInvitations",
+        tags: ["Organizations"],
+        security: [{ sessionCookie: [] }],
+        parameters: [organizationId],
+        responses: {
+          "200": response("Organization invitations", "InvitationListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+      post: {
+        operationId: "createInvitation",
+        tags: ["Organizations"],
+        security: [{ sessionCookie: [] }],
+        parameters: [actorHeader, organizationId],
+        requestBody: requestBody("CreateInvitationRequest"),
+        responses: {
+          "201": response("Invitation created", "InvitationCreated"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/invitations/{invitationId}/rotate": {
+      post: {
+        operationId: "rotateInvitation",
+        tags: ["Organizations"],
+        security: [{ sessionCookie: [] }],
+        parameters: [actorHeader, organizationId, invitationId],
+        requestBody: requestBody("RotateInvitationRequest"),
+        responses: {
+          "200": response("Invitation rotated", "InvitationCreated"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/invitations/{invitationId}": {
+      delete: {
+        operationId: "revokeInvitation",
+        tags: ["Organizations"],
+        security: [{ sessionCookie: [] }],
+        parameters: [actorHeader, organizationId, invitationId],
+        responses: {
+          "204": { description: "Invitation revoked" },
           default: response("Error", "ApiError"),
         },
       },
@@ -589,6 +715,9 @@ export const openApiDocument = {
       },
   },
   components: {
+    securitySchemes: {
+      sessionCookie: { type: "apiKey", in: "cookie", name: "autrilo_session" },
+    },
     schemas: {
       ApiError: schema(apiErrorSchema),
       HealthResponse: schema(healthResponseSchema),
@@ -641,6 +770,22 @@ export const openApiDocument = {
       CommitRecorderWorkflowRequest: schema(commitRecorderWorkflowRequestSchema),
       PreviewRecorderWorkflowRequest: schema(previewRecorderWorkflowRequestSchema),
       RecorderWorkflowPreview: schema(recorderWorkflowPreviewSchema),
+      RegisterRequest: schema(registerRequestSchema),
+      LoginRequest: schema(loginRequestSchema),
+      AuthResponse: schema(authResponseSchema),
+      SessionResponse: schema(sessionResponseSchema),
+      InvitationTokenRequest: schema(invitationTokenRequestSchema),
+      InvitationAcceptResponse: schema(invitationAcceptResponseSchema),
+      CreateInvitationRequest: schema(createInvitationRequestSchema),
+      InvitationMetadata: schema(invitationMetadataSchema),
+      InvitationPreview: schema(invitationPreviewSchema),
+      InvitationCreated: schema(invitationCreatedSchema),
+      InvitationListResponse: schema(invitationListResponseSchema),
+      RotateInvitationRequest: schema(rotateInvitationRequestSchema),
+      PutSecretRequest: schema(putSecretRequestSchema),
+      VaultSecretMetadata: schema(vaultSecretMetadataSchema),
+      RetentionPolicyRequest: schema(retentionPolicyRequestSchema),
+      RetentionPolicy: schema(retentionPolicySchema),
     },
   },
 } as const;

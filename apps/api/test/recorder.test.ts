@@ -3,10 +3,10 @@ import type {
   RecorderEvent,
   RecorderSession,
   WorkflowDefinition,
-} from "@flits/contracts";
-import { recorderSessionSchema } from "@flits/contracts";
-import { ControlPlaneService } from "@flits/domain";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
+} from "@autrilo/contracts";
+import { recorderSessionSchema } from "@autrilo/contracts";
+import { ControlPlaneService } from "@autrilo/domain";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
@@ -16,7 +16,7 @@ import type {
   RecorderScope,
   RecorderSessionManager,
   StartRecorderSessionInput,
-} from "@flits/recorder";
+} from "@autrilo/recorder";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -44,21 +44,21 @@ describe("recorder session API", () => {
     const organization = (
       await request(app)
         .post("/api/v1/organizations")
-        .set("x-flits-actor-id", actorId)
+        .set("x-autrilo-actor-id", actorId)
         .send({ slug: "acme", name: "Acme" })
         .expect(201)
     ).body as { id: string };
     const project = (
       await request(app)
         .post(`/api/v1/organizations/${organization.id}/projects`)
-        .set("x-flits-actor-id", actorId)
+        .set("x-autrilo-actor-id", actorId)
         .send({ slug: "web", name: "Web" })
         .expect(201)
     ).body as { id: string };
     const registration = (
       await request(app)
         .post(`/api/v1/organizations/${organization.id}/projects/${project.id}/applications`)
-        .set("x-flits-actor-id", actorId)
+        .set("x-autrilo-actor-id", actorId)
         .send({
           slug: "store",
           name: "Store",
@@ -76,7 +76,7 @@ describe("recorder session API", () => {
   it("starts a scoped browser session with the registered origin policy", async () => {
     const response = await request(app)
       .post(collectionPath(scope))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ startUrl: "https://store.example.com/products" })
       .expect(201);
 
@@ -108,19 +108,19 @@ describe("recorder session API", () => {
   it("controls and navigates an existing recorder session", async () => {
     await request(app)
       .post(collectionPath(scope))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ startUrl: "https://store.example.com" })
       .expect(201);
 
     const paused = await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/pause`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .expect(200);
     expect(paused.body.status).toBe("paused");
 
     await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/navigate`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ url: "https://store.example.com/cart" })
       .expect(200);
     expect(manager.navigate).toHaveBeenCalledWith(
@@ -131,31 +131,31 @@ describe("recorder session API", () => {
 
     await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/assertion-picker`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .expect(200);
     await request(app)
       .delete(`${collectionPath(scope)}/${sessionId}/assertion-picker`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .expect(200);
   });
 
   it("updates the recorder draft and commits it to an idempotent workflow draft", async () => {
     await request(app)
       .post(collectionPath(scope))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ startUrl: "https://store.example.com" })
       .expect(201);
 
     const updated = await request(app)
       .put(`${collectionPath(scope)}/${sessionId}/steps`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 0, steps: [recordedGoto()] })
       .expect(200);
     expect(updated.body).toMatchObject({ revision: 1, items: [{ sequence: 1, type: "goto" }] });
 
     const preview = await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/preview`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1 })
       .expect(200);
     expect(preview.body).toMatchObject({
@@ -164,12 +164,12 @@ describe("recorder session API", () => {
 
     const first = await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/commit`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, name: "Recorded checkout", slug: "recorded-checkout" })
       .expect(201);
     const second = await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/commit`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, name: "Recorded checkout", slug: "recorded-checkout" })
       .expect(200);
 
@@ -179,7 +179,7 @@ describe("recorder session API", () => {
   it("replays the sequenced lifecycle buffer over WebSocket", async () => {
     await request(app)
       .post(collectionPath(scope))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ startUrl: "https://store.example.com" })
       .expect(201);
     const server = createServer(app);
@@ -206,7 +206,7 @@ describe("recorder session API", () => {
   it("streams the embedded browser and forwards validated input", async () => {
     await request(app)
       .post(collectionPath(scope))
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ startUrl: "https://store.example.com" })
       .expect(201);
     const server = createServer(app);

@@ -15,7 +15,7 @@ JSON / future grid editor
 Transport schema validation
           │
           ▼
-@flits/dataset ── shape, limits, consistency and metadata
+@autrilo/dataset ── shape, limits, consistency and metadata
           │
           ▼
 DatasetService ── revisions, canonical hash and audit intent
@@ -26,7 +26,7 @@ DatasetRepository
      └── in-memory test adapter
 ```
 
-The `@flits/dataset` package has no API, database or runner dependency. It can be shared with a future UI grid/editor and import preview.
+The `@autrilo/dataset` package has no API, database or runner dependency. It can be shared with a future UI grid/editor and import preview.
 
 ## Definition format
 

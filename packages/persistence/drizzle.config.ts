@@ -5,7 +5,7 @@ export default defineConfig({
   schema: "./src/schema.ts",
   out: "./drizzle",
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? "postgresql://flits:flits@127.0.0.1:5432/flits",
+    url: process.env.DATABASE_URL ?? "postgresql://autrilo:autrilo@127.0.0.1:5432/autrilo",
   },
   strict: true,
   verbose: true,

@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 
-import { healthResponseSchema } from "@flits/contracts";
+import { healthResponseSchema } from "@autrilo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { startHealthServer } from "../src/health-server.js";

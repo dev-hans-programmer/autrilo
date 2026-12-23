@@ -37,8 +37,8 @@ import type {
   WorkflowScope,
   WorkflowVersion,
   CreateWorkflowRecord,
-} from "@flits/domain";
-import { DomainError } from "@flits/domain";
+} from "@autrilo/domain";
+import { DomainError } from "@autrilo/domain";
 
 export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
   readonly organizations = new Map<string, Organization>();

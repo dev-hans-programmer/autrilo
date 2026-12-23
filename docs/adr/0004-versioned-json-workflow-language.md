@@ -9,7 +9,7 @@ The product must author workflows from JSON and eventually a UI, automate unrela
 
 ## Decision
 
-Define the core workflow language as a versioned, discriminated JSON schema in the dependency-free `@flits/workflow` package. Keep the initial primitive set small and browser-neutral. Prefer semantic locators, allow CSS as an escape hatch and exclude arbitrary JavaScript from the core language.
+Define the core workflow language as a versioned, discriminated JSON schema in the dependency-free `@autrilo/workflow` package. Keep the initial primitive set small and browser-neutral. Prefer semantic locators, allow CSS as an escape hatch and exclude arbitrary JavaScript from the core language.
 
 Workflows have mutable drafts protected by optimistic revisions. Publication creates an immutable database snapshot with its own sequential version, source revision and pinned application version.
 

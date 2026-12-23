@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 
-import type { HealthResponse } from "@flits/contracts";
+import type { HealthResponse } from "@autrilo/contracts";
 
 type DependencyStatus = "ok" | "not_configured" | "unavailable";
 

@@ -41,7 +41,7 @@ The element fingerprint is retained independently of the chosen locator so a lat
 
 ## Observability
 
-Every emitted recorder event increments `flits.recorder.events`, partitioned only by event type, session state, action type, and locator confidence to control metric cardinality. Normalized steps also record `flits.recorder.capture.lag`. A structured debug event retains tenant/session correlation, page/frame context, locator source, and capture lag while deliberately excluding input values, element text, and full URLs.
+Every emitted recorder event increments `autrilo.recorder.events`, partitioned only by event type, session state, action type, and locator confidence to control metric cardinality. Normalized steps also record `autrilo.recorder.capture.lag`. A structured debug event retains tenant/session correlation, page/frame context, locator source, and capture lag while deliberately excluding input values, element text, and full URLs.
 
 ## Deliberate boundary
 

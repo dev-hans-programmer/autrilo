@@ -1,5 +1,10 @@
-import type { DatasetRow } from "@flits/dataset";
-import type { ExecutionContext, Locator, WorkflowDefinition, WorkflowStep } from "@flits/workflow";
+import type { DatasetRow } from "@autrilo/dataset";
+import type {
+  ExecutionContext,
+  Locator,
+  WorkflowDefinition,
+  WorkflowStep,
+} from "@autrilo/workflow";
 
 export interface BrowserSession {
   useContext(context?: ExecutionContext): Promise<void>;

@@ -27,7 +27,7 @@ export function SetupPage() {
   return (
     <div className="setup-screen">
       <section className="setup-copy">
-        <span className="product-kicker">FLITS AUTOMATION CLOUD</span>
+        <span className="product-kicker">AUTRILO AUTOMATION CLOUD</span>
         <h1>Ship reliable browser automation without building the infrastructure.</h1>
         <p>
           Create reusable workflows, manage test data, run against multiple environments, and

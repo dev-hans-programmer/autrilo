@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Flits now has a second authoring surface, **Live Recorder**, backed by ephemeral, tenant-scoped Playwright browser sessions. The recorder does not introduce another workflow language. Future captured actions will compile into the same versioned workflow contract used by Workflow Studio and the execution worker.
+Autrilo now has a second authoring surface, **Live Recorder**, backed by ephemeral, tenant-scoped Playwright browser sessions. The recorder does not introduce another workflow language. Future captured actions will compile into the same versioned workflow contract used by Workflow Studio and the execution worker.
 
 ## Boundaries
 

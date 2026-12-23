@@ -72,6 +72,7 @@ export class RunService {
       throw new DomainError("RESOURCE_NOT_FOUND", "Dataset version not found");
     }
     assertTrustedEnvironment(environment.baseUrl, applicationVersion.allowedDomains);
+    assertTenantSecretReferences(scope, environment.secretReferences);
 
     const manifest: RunManifest = {
       schemaVersion: 1,
@@ -277,6 +278,19 @@ function assertTrustedEnvironment(baseUrl: string, allowedDomains: string[]): vo
   }
 }
 
+function assertTenantSecretReferences(scope: RunScope, references: Record<string, string>): void {
+  for (const [name, reference] of Object.entries(references)) {
+    if (!reference.startsWith("vault://")) continue;
+    const expectedPrefix = `vault://${scope.organizationId}/${scope.projectId}/`;
+    if (!reference.startsWith(expectedPrefix)) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        `Secret reference '${name}' belongs to another tenant`,
+      );
+    }
+  }
+}
+
 function createAuditEvent(
   scope: RunScope,
   context: MutationContext,
@@ -290,7 +304,12 @@ function createAuditEvent(
     action: "run.triggered",
     resourceType: "run",
     resourceId,
-    data: { ...data, requestId: context.requestId },
+    data: {
+      ...data,
+      requestId: context.requestId,
+      ...(context.ipAddress ? { ipAddress: context.ipAddress } : {}),
+      ...(context.userAgent ? { userAgent: context.userAgent } : {}),
+    },
     createdAt: new Date().toISOString(),
   };
 }

@@ -1,4 +1,4 @@
-import type { DatasetDefinition, DatasetRow, JsonValue, RecordedStep } from "@flits/contracts";
+import type { DatasetDefinition, DatasetRow, JsonValue, RecordedStep } from "@autrilo/contracts";
 
 const dataTokenPattern = /\{\{data\.([a-zA-Z0-9_.-]+)\}\}/g;
 export const datasetFieldPattern = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;

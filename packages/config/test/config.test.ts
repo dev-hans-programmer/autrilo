@@ -17,6 +17,10 @@ describe("loadApiConfig", () => {
     expect(() => loadApiConfig({ API_PORT: "70000" })).toThrow();
   });
 
+  it("refuses development cryptographic keys in production", () => {
+    expect(() => loadApiConfig({ NODE_ENV: "production" })).toThrow("AUTH_STATE_ENCRYPTION_KEY");
+  });
+
   it("parses worker overrides and telemetry flags", () => {
     const config = loadWorkerConfig({
       WORKER_HEALTH_PORT: "4101",
@@ -31,7 +35,7 @@ describe("loadApiConfig", () => {
     expect(config.browserTimeoutMs).toBe(30_000);
     expect(config.artifactRoot).toBe("./data/artifacts");
     expect(config.artifactStore).toBe("object");
-    expect(config.objectStorageBucket).toBe("flits-artifacts");
+    expect(config.objectStorageBucket).toBe("autrilo-artifacts");
     expect(config.screenshotMode).toBe("every-step");
   });
 });

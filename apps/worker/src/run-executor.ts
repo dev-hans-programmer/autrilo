@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import type { DatasetRow } from "@flits/dataset";
-import type { RunArtifact, RunAttempt, RunRepository, RunStepResult } from "@flits/domain";
-import { executeWorkflow, type ExecutionResult, type SecretProvider } from "@flits/execution";
-import { getTracer, SpanStatusCode } from "@flits/observability";
+import type { DatasetRow } from "@autrilo/dataset";
+import type { RunArtifact, RunAttempt, RunRepository, RunStepResult } from "@autrilo/domain";
+import { executeWorkflow, type ExecutionResult, type SecretProvider } from "@autrilo/execution";
+import { getTracer, SpanStatusCode } from "@autrilo/observability";
+import type { SecurityService } from "@autrilo/security";
 
 import type { ArtifactStore } from "./artifact-store.js";
 import type { BrowserSessionFactory } from "./playwright-session.js";
 
-const tracer = getTracer("@flits/worker/execution");
+const tracer = getTracer("@autrilo/worker/execution");
 
 export class RunExecutor {
   constructor(
@@ -58,10 +59,10 @@ export class RunExecutor {
       const attempt = attempts[caseIndex]!;
       const result = await tracer.startActiveSpan("run.attempt", async (span) => {
         span.setAttributes({
-          "flits.run.id": scope.runId,
-          "flits.attempt.id": attempt.id,
-          "flits.case.index": caseIndex,
-          "flits.worker.id": this.workerId,
+          "autrilo.run.id": scope.runId,
+          "autrilo.attempt.id": attempt.id,
+          "autrilo.case.index": caseIndex,
+          "autrilo.worker.id": this.workerId,
         });
         try {
           const session = await this.browsers.create(
@@ -176,9 +177,16 @@ function fileExtension(name: string): string {
 }
 
 export class EnvironmentSecretProvider implements SecretProvider {
-  constructor(private readonly environment: NodeJS.ProcessEnv = process.env) {}
+  constructor(
+    private readonly environment: NodeJS.ProcessEnv = process.env,
+    private readonly vault?: Pick<SecurityService, "resolveSecret">,
+  ) {}
 
   async resolve(reference: string, name: string): Promise<string> {
+    if (reference.startsWith("vault://")) {
+      if (!this.vault) throw new Error(`Secret vault for '${name}' is not configured`);
+      return this.vault.resolveSecret(reference);
+    }
     if (!reference.startsWith("env://")) {
       throw new Error(`Secret provider for '${name}' is not configured`);
     }
@@ -210,12 +218,12 @@ function recordStepSpans(runId: string, attemptId: string, result: ExecutionResu
     const span = tracer.startSpan("run.step", {
       startTime: new Date(step.startedAt),
       attributes: {
-        "flits.run.id": runId,
-        "flits.attempt.id": attemptId,
-        "flits.step.id": step.stepId,
-        "flits.step.index": step.stepIndex,
-        "flits.step.type": step.stepType,
-        "flits.step.status": step.status,
+        "autrilo.run.id": runId,
+        "autrilo.attempt.id": attemptId,
+        "autrilo.step.id": step.stepId,
+        "autrilo.step.index": step.stepIndex,
+        "autrilo.step.type": step.stepType,
+        "autrilo.step.status": step.status,
       },
     });
     if (step.status === "failed") span.setStatus({ code: SpanStatusCode.ERROR });

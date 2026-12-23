@@ -50,6 +50,20 @@
       "when": 1798025000000,
       "tag": "0006_run_configurations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798028790203,
+      "tag": "0007_demonic_mystique",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798030803710,
+      "tag": "0008_jazzy_vampiro",
+      "breakpoints": true
     }
   ]
 }

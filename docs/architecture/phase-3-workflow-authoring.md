@@ -15,7 +15,7 @@ UI / API client
 Zod transport validation
       │
       ▼
-@flits/workflow ── structural schema + semantic validation
+@autrilo/workflow ── structural schema + semantic validation
       │
       ▼
 ControlPlaneService ── revision rules + audit intent
@@ -26,7 +26,7 @@ ControlPlaneRepository
       └── in-memory test adapter
 ```
 
-`@flits/workflow` is pure TypeScript and Zod. It does not depend on Express, PostgreSQL or Playwright, allowing the API, future UI editor and execution worker to share one definition contract.
+`@autrilo/workflow` is pure TypeScript and Zod. It does not depend on Express, PostgreSQL or Playwright, allowing the API, future UI editor and execution worker to share one definition contract.
 
 ## Version 1 workflow language
 

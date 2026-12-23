@@ -12,7 +12,7 @@ import type {
   RecorderSession,
   RecorderViewport,
   WorkflowDefinition,
-} from "@flits/contracts";
+} from "@autrilo/contracts";
 
 import type {
   BrowserActionSnapshot,

@@ -1,4 +1,4 @@
-import type { BrowserEngine, Run, RunConfiguration, RunExecutionDetails } from "@flits/contracts";
+import type { BrowserEngine, Run, RunConfiguration, RunExecutionDetails } from "@autrilo/contracts";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { api } from "../../api.js";
@@ -91,7 +91,7 @@ export function RunsPage() {
       .then(({ items }) => active && setConfigurations(items));
     setForm((current) => ({
       ...current,
-      authState: localStorage.getItem(`flits:auth-state:${workspace.applicationId}`) ?? undefined,
+      authState: localStorage.getItem(`autrilo:auth-state:${workspace.applicationId}`) ?? undefined,
     }));
     return () => {
       active = false;
@@ -382,7 +382,7 @@ export function RunsPage() {
                     ...form,
                     authState:
                       event.target.checked && workspace.applicationId
-                        ? (localStorage.getItem(`flits:auth-state:${workspace.applicationId}`) ??
+                        ? (localStorage.getItem(`autrilo:auth-state:${workspace.applicationId}`) ??
                           undefined)
                         : undefined,
                   })

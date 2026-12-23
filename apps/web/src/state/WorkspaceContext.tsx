@@ -18,11 +18,12 @@ import type {
   UpdateWorkflowDraftRequest,
   Workflow,
   WorkflowPublication,
-} from "@flits/contracts";
+} from "@autrilo/contracts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, ApiClientError, type ApiObservation } from "../api.js";
 import { shortId } from "../lib/format.js";
+import { useAuth } from "./AuthContext.js";
 
 type ApiState = "checking" | "available" | "unavailable";
 
@@ -72,10 +73,11 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [actorId, setActorIdState] = useStoredState("flits.actor", "local-user");
-  const [organizationId, setOrganizationIdState] = useStoredState("flits.organization", "");
-  const [projectId, setProjectIdState] = useStoredState("flits.project", "");
-  const [applicationId, setApplicationIdState] = useStoredState("flits.application", "");
+  const auth = useAuth();
+  const actorId = auth.user!.id;
+  const [organizationId, setOrganizationIdState] = useStoredState("autrilo.organization", "");
+  const [projectId, setProjectIdState] = useStoredState("autrilo.project", "");
+  const [applicationId, setApplicationIdState] = useStoredState("autrilo.application", "");
   const [apiState, setApiState] = useState<ApiState>("checking");
   const [observation, setObservation] = useState<ApiObservation | null>(null);
   const [error, setError] = useState("");
@@ -89,7 +91,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
 
-  const setActorId = useCallback((value: string) => setActorIdState(value), [setActorIdState]);
+  const setActorId = useCallback((_value: string) => undefined, []);
   const setOrganizationId = useCallback(
     (value: string) => {
       setOrganizationIdState(value);
@@ -126,8 +128,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const listener = (event: Event) => {
       setObservation((event as CustomEvent<ApiObservation>).detail);
     };
-    window.addEventListener("flits:api-observation", listener);
-    return () => window.removeEventListener("flits:api-observation", listener);
+    window.addEventListener("autrilo:api-observation", listener);
+    return () => window.removeEventListener("autrilo:api-observation", listener);
   }, []);
 
   useEffect(() => {

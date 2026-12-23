@@ -1,4 +1,4 @@
-import type { DatasetDefinition } from "@flits/dataset";
+import type { DatasetDefinition } from "@autrilo/dataset";
 
 import type { AuditEvent } from "./entities.js";
 import type { Dataset, DatasetPublication } from "./dataset-entities.js";

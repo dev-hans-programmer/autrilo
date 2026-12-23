@@ -1,7 +1,8 @@
 import type { Server } from "node:http";
 
-import { recorderLiveInputSchema, type RecorderLiveServerMessage } from "@flits/contracts";
-import type { RecorderScope, RecorderSessionManager } from "@flits/recorder";
+import { recorderLiveInputSchema, type RecorderLiveServerMessage } from "@autrilo/contracts";
+import type { RecorderScope, RecorderSessionManager } from "@autrilo/recorder";
+import type { SecurityService } from "@autrilo/security";
 import { WebSocket, WebSocketServer } from "ws";
 
 const eventPath =
@@ -19,40 +20,77 @@ export function attachRecorderWebSocketServer(
   server: Server,
   sessions: RecorderSessionManager,
   logger: RecorderSocketLogger,
+  security?: SecurityService,
 ) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
-  server.on("upgrade", (request, socket, head) => {
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    const kind = eventPath.test(path) ? "events" : livePath.test(path) ? "live" : null;
-    const match =
-      kind === "events" ? eventPath.exec(path) : kind === "live" ? livePath.exec(path) : null;
-    if (!match) {
-      socket.destroy();
-      return;
-    }
-    const [, organizationId, projectId, applicationId, sessionId] = match;
-    if (!organizationId || !projectId || !applicationId || !sessionId) {
-      socket.destroy();
-      return;
-    }
-    const scope: RecorderScope = { organizationId, projectId, applicationId };
-    if (!sessions.get(scope, sessionId)) {
-      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-      socket.destroy();
-      return;
-    }
+  server.on(
+    "upgrade",
+    (request, socket, head) =>
+      void (async () => {
+        const path = new URL(request.url ?? "/", "http://localhost").pathname;
+        const kind = eventPath.test(path) ? "events" : livePath.test(path) ? "live" : null;
+        const match =
+          kind === "events" ? eventPath.exec(path) : kind === "live" ? livePath.exec(path) : null;
+        if (!match) {
+          socket.destroy();
+          return;
+        }
+        const [, organizationId, projectId, applicationId, sessionId] = match;
+        if (!organizationId || !projectId || !applicationId || !sessionId) {
+          socket.destroy();
+          return;
+        }
+        const scope: RecorderScope = { organizationId, projectId, applicationId };
+        if (security) {
+          try {
+            const origin = request.headers.origin;
+            const host = request.headers.host;
+            if (!origin || !host || new URL(origin).host !== host)
+              throw new Error("Origin mismatch");
+            const principal = await security.authenticate(
+              rawCookie(request.headers.cookie, "autrilo_session"),
+            );
+            await security.authorize(
+              principal,
+              organizationId,
+              projectId,
+              kind === "live" ? "automation:edit" : "project:view",
+            );
+          } catch {
+            socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+        }
+        if (!sessions.get(scope, sessionId)) {
+          socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+          socket.destroy();
+          return;
+        }
 
-    sockets.handleUpgrade(request, socket, head, (websocket) => {
-      if (kind === "live") {
-        void connectLiveSocket(websocket, scope, sessionId, sessions, logger);
-      } else {
-        connectEventSocket(websocket, sessionId, sessions, logger);
-      }
-    });
-  });
+        sockets.handleUpgrade(request, socket, head, (websocket) => {
+          if (kind === "live") {
+            void connectLiveSocket(websocket, scope, sessionId, sessions, logger);
+          } else {
+            connectEventSocket(websocket, sessionId, sessions, logger);
+          }
+        });
+      })(),
+  );
 
   return sockets;
+}
+
+function rawCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const item of header.split(";")) {
+    const separator = item.indexOf("=");
+    if (separator >= 0 && item.slice(0, separator).trim() === name) {
+      return decodeURIComponent(item.slice(separator + 1).trim());
+    }
+  }
+  return undefined;
 }
 
 function connectEventSocket(

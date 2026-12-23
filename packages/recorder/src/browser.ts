@@ -1,4 +1,4 @@
-import type { RecorderLiveInput, RecorderSession, RecorderViewport } from "@flits/contracts";
+import type { RecorderLiveInput, RecorderSession, RecorderViewport } from "@autrilo/contracts";
 
 export interface BrowserElementSnapshot {
   tag: string;

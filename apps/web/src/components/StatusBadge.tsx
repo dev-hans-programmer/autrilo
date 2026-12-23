@@ -1,4 +1,4 @@
-import type { Run } from "@flits/contracts";
+import type { Run } from "@autrilo/contracts";
 
 export function StatusBadge({ status }: { status: Run["status"] | "draft" | "published" }) {
   return (

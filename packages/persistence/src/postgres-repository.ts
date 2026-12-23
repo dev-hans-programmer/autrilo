@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type {
   Application,
   ApplicationRegistration,
@@ -37,9 +39,27 @@ import type {
   WorkflowScope,
   WorkflowVersion,
   CreateWorkflowRecord,
-} from "@flits/domain";
-import { DomainError } from "@flits/domain";
-import { persistedRecorderStateSchema, type PersistedRecorderState } from "@flits/contracts";
+} from "@autrilo/domain";
+import { DomainError } from "@autrilo/domain";
+import type {
+  InvitationPreview,
+  InvitedRegistrationRecord,
+  MemberView,
+  OrganizationInvitation,
+  OrganizationMembership,
+  OrganizationQuota,
+  ProjectMembership,
+  RegistrationRecord,
+  RetentionPolicy,
+  SecurityAuditEvent,
+  SecurityOrganization,
+  SecurityRepository,
+  Session,
+  User,
+  VaultSecret,
+} from "@autrilo/security";
+import { SecurityError } from "@autrilo/security";
+import { persistedRecorderStateSchema, type PersistedRecorderState } from "@autrilo/contracts";
 import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -52,8 +72,12 @@ import {
   datasetVersions,
   environments,
   organizations,
+  organizationMemberships,
+  organizationInvitations,
+  organizationQuotas,
   outboxEvents,
   projects,
+  projectMemberships,
   recorderSessionStates,
   runArtifacts,
   runConfigurations,
@@ -61,7 +85,12 @@ import {
   runs,
   runSnapshots,
   runStepResults,
+  retentionPolicies,
   schema,
+  securityAuditEvents,
+  userSessions,
+  users,
+  vaultSecrets,
   workflows,
   workflowVersions,
 } from "./schema.js";
@@ -72,7 +101,7 @@ export interface PostgresRepositoryOptions {
   connectionTimeoutMillis?: number | undefined;
 }
 
-export class PostgresControlPlaneRepository implements ControlPlaneRepository {
+export class PostgresControlPlaneRepository implements ControlPlaneRepository, SecurityRepository {
   private readonly pool: Pool;
   private readonly database: NodePgDatabase<typeof schema>;
 
@@ -84,6 +113,817 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
       idleTimeoutMillis: 30_000,
     });
     this.database = drizzle({ client: this.pool, schema });
+  }
+
+  async appendSecurityAudit(event: SecurityAuditEvent): Promise<void> {
+    await this.database.insert(securityAuditEvents).values(toSecurityAuditRow(event));
+  }
+
+  async register(record: RegistrationRecord): Promise<void> {
+    try {
+      await this.database.transaction(async (transaction) => {
+        await transaction.insert(users).values(toUserRow(record.user));
+        await transaction.insert(organizations).values(toOrganizationRow(record.organization));
+        await transaction.insert(projects).values(toProjectRow(record.project));
+        await transaction.insert(organizationMemberships).values({
+          organizationId: record.organization.id,
+          userId: record.user.id,
+          role: "owner",
+          createdAt: new Date(record.organization.createdAt),
+          updatedAt: new Date(record.organization.createdAt),
+        });
+        await transaction.insert(projectMemberships).values({
+          organizationId: record.organization.id,
+          projectId: record.project.id,
+          userId: record.user.id,
+          role: "admin",
+          createdAt: new Date(record.project.createdAt),
+          updatedAt: new Date(record.project.createdAt),
+        });
+        await transaction.insert(organizationQuotas).values({
+          organizationId: record.organization.id,
+          updatedAt: new Date(record.organization.createdAt),
+        });
+        await transaction.insert(retentionPolicies).values({
+          organizationId: record.organization.id,
+          projectId: record.project.id,
+          updatedBy: record.user.id,
+          updatedAt: new Date(record.project.createdAt),
+        });
+        await transaction.insert(userSessions).values(toSessionRow(record.session));
+        await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(record.auditEvent));
+      });
+    } catch (error) {
+      throw mapDatabaseError(error, "Email, organization slug or project slug already exists");
+    }
+  }
+
+  async registerWithInvitation(record: InvitedRegistrationRecord): Promise<string> {
+    try {
+      return await this.database.transaction(async (transaction) => {
+        const rows = await transaction
+          .select()
+          .from(organizationInvitations)
+          .where(eq(organizationInvitations.tokenHash, record.invitationTokenHash))
+          .limit(1)
+          .for("update");
+        const invitation = rows[0] ? fromInvitationRow(rows[0]) : null;
+        assertPersistedInvitation(invitation, record.user.email);
+        await transaction.insert(users).values(toUserRow(record.user));
+        await transaction.insert(userSessions).values(toSessionRow(record.session));
+        await transaction.insert(organizationMemberships).values({
+          organizationId: invitation.organizationId,
+          userId: record.user.id,
+          role: invitation.organizationRole,
+          createdAt: new Date(record.user.createdAt),
+          updatedAt: new Date(record.user.createdAt),
+        });
+        for (const project of invitation.projectRoles) {
+          await transaction.insert(projectMemberships).values({
+            organizationId: invitation.organizationId,
+            projectId: project.projectId,
+            userId: record.user.id,
+            role: project.role,
+            createdAt: new Date(record.user.createdAt),
+            updatedAt: new Date(record.user.createdAt),
+          });
+        }
+        await transaction
+          .update(organizationInvitations)
+          .set({ acceptedAt: new Date(record.user.createdAt), acceptedBy: record.user.id })
+          .where(eq(organizationInvitations.id, invitation.id));
+        await transaction.insert(securityAuditEvents).values([
+          toSecurityAuditRow(record.auditEvent),
+          toSecurityAuditRow({
+            ...record.auditEvent,
+            id: randomUUID(),
+            action: "invitation.accepted",
+            resourceType: "invitation",
+            resourceId: invitation.id,
+            data: { registration: true },
+          }),
+        ]);
+        return invitation.organizationId;
+      });
+    } catch (error) {
+      if (error instanceof SecurityError) throw error;
+      throw mapDatabaseError(error, "Email already exists");
+    }
+  }
+
+  async findUserByEmail(email: string): Promise<User | null> {
+    const rows = await this.database.select().from(users).where(eq(users.email, email)).limit(1);
+    return rows[0] ? fromUserRow(rows[0]) : null;
+  }
+
+  async createSession(session: Session, auditEvent: SecurityAuditEvent): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction.insert(userSessions).values(toSessionRow(session));
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async findSession(tokenHashValue: string): Promise<{ session: Session; user: User } | null> {
+    const rows = await this.database
+      .select({ session: userSessions, user: users })
+      .from(userSessions)
+      .innerJoin(users, eq(users.id, userSessions.userId))
+      .where(eq(userSessions.tokenHash, tokenHashValue))
+      .limit(1);
+    return rows[0]
+      ? { session: fromSessionRow(rows[0].session), user: fromUserRow(rows[0].user) }
+      : null;
+  }
+
+  async findSessionById(sessionId: string): Promise<Session | null> {
+    const rows = await this.database
+      .select()
+      .from(userSessions)
+      .where(eq(userSessions.id, sessionId))
+      .limit(1);
+    return rows[0] ? fromSessionRow(rows[0]) : null;
+  }
+
+  async touchSession(sessionId: string, seenAt: string): Promise<void> {
+    await this.database
+      .update(userSessions)
+      .set({ lastSeenAt: new Date(seenAt) })
+      .where(eq(userSessions.id, sessionId));
+  }
+
+  async revokeSession(
+    sessionId: string,
+    at: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .update(userSessions)
+        .set({ revokedAt: new Date(at) })
+        .where(eq(userSessions.id, sessionId));
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async listUserOrganizations(userId: string): Promise<SecurityOrganization[]> {
+    const rows = await this.database
+      .select({ organization: organizations, role: organizationMemberships.role })
+      .from(organizationMemberships)
+      .innerJoin(organizations, eq(organizations.id, organizationMemberships.organizationId))
+      .where(eq(organizationMemberships.userId, userId))
+      .orderBy(asc(organizations.createdAt));
+    return rows.map(({ organization, role }) => ({
+      ...fromOrganizationRow(organization),
+      role: role as SecurityOrganization["role"],
+    }));
+  }
+
+  async listAccessibleProjectIds(organizationId: string, userId: string): Promise<string[] | null> {
+    const organization = await this.getOrganizationMembership(organizationId, userId);
+    if (!organization) return [];
+    if (organization.role !== "member") return null;
+    const rows = await this.database
+      .select({ projectId: projectMemberships.projectId })
+      .from(projectMemberships)
+      .where(
+        and(
+          eq(projectMemberships.organizationId, organizationId),
+          eq(projectMemberships.userId, userId),
+        ),
+      );
+    return rows.map((row) => row.projectId);
+  }
+
+  async addOrganizationOwner(organizationId: string, userId: string, at: string): Promise<void> {
+    await this.database.insert(organizationMemberships).values({
+      organizationId,
+      userId,
+      role: "owner",
+      createdAt: new Date(at),
+      updatedAt: new Date(at),
+    });
+  }
+
+  async getOrganizationMembership(
+    organizationId: string,
+    userId: string,
+  ): Promise<OrganizationMembership | null> {
+    const rows = await this.database
+      .select()
+      .from(organizationMemberships)
+      .where(
+        and(
+          eq(organizationMemberships.organizationId, organizationId),
+          eq(organizationMemberships.userId, userId),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    return row
+      ? {
+          ...row,
+          role: row.role as OrganizationMembership["role"],
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        }
+      : null;
+  }
+
+  async countOrganizationOwners(organizationId: string): Promise<number> {
+    const rows = await this.database
+      .select({ count: sql<number>`count(*)::int` })
+      .from(organizationMemberships)
+      .where(
+        and(
+          eq(organizationMemberships.organizationId, organizationId),
+          eq(organizationMemberships.role, "owner"),
+        ),
+      );
+    return rows[0]?.count ?? 0;
+  }
+
+  async getProjectMembership(
+    organizationId: string,
+    projectId: string,
+    userId: string,
+  ): Promise<ProjectMembership | null> {
+    const rows = await this.database
+      .select()
+      .from(projectMemberships)
+      .where(
+        and(
+          eq(projectMemberships.organizationId, organizationId),
+          eq(projectMemberships.projectId, projectId),
+          eq(projectMemberships.userId, userId),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    return row
+      ? {
+          ...row,
+          role: row.role as ProjectMembership["role"],
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        }
+      : null;
+  }
+
+  async projectExists(organizationId: string, projectId: string): Promise<boolean> {
+    const rows = await this.database
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.organizationId, organizationId), eq(projects.id, projectId)))
+      .limit(1);
+    return Boolean(rows[0]);
+  }
+
+  async createInvitation(
+    invitation: OrganizationInvitation,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<OrganizationInvitation> {
+    await this.database.transaction(async (transaction) => {
+      await transaction.insert(organizationInvitations).values(toInvitationRow(invitation));
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+    return invitation;
+  }
+
+  async getInvitationByTokenHash(tokenHashValue: string): Promise<OrganizationInvitation | null> {
+    const rows = await this.database
+      .select()
+      .from(organizationInvitations)
+      .where(eq(organizationInvitations.tokenHash, tokenHashValue))
+      .limit(1);
+    return rows[0] ? fromInvitationRow(rows[0]) : null;
+  }
+
+  async getInvitationPreview(tokenHashValue: string): Promise<InvitationPreview | null> {
+    const rows = await this.database
+      .select({ invitation: organizationInvitations, organization: organizations })
+      .from(organizationInvitations)
+      .innerJoin(organizations, eq(organizations.id, organizationInvitations.organizationId))
+      .where(eq(organizationInvitations.tokenHash, tokenHashValue))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    const invitation = fromInvitationRow(row.invitation);
+    const projectIds = invitation.projectRoles.map((item) => item.projectId);
+    const projectRows = projectIds.length
+      ? await this.database
+          .select({ id: projects.id, name: projects.name })
+          .from(projects)
+          .where(
+            and(
+              eq(projects.organizationId, invitation.organizationId),
+              inArray(projects.id, projectIds),
+            ),
+          )
+      : [];
+    return {
+      organizationId: invitation.organizationId,
+      organizationName: row.organization.name,
+      email: invitation.email,
+      organizationRole: invitation.organizationRole,
+      projectRoles: invitation.projectRoles.map((item) => ({
+        ...item,
+        projectName:
+          projectRows.find((candidate) => candidate.id === item.projectId)?.name ?? "Project",
+      })),
+      expiresAt: invitation.expiresAt,
+      status: invitationStatus(invitation),
+    };
+  }
+
+  async listInvitations(organizationId: string): Promise<OrganizationInvitation[]> {
+    const rows = await this.database
+      .select()
+      .from(organizationInvitations)
+      .where(eq(organizationInvitations.organizationId, organizationId))
+      .orderBy(sql`${organizationInvitations.createdAt} desc`);
+    return rows.map(fromInvitationRow);
+  }
+
+  async rotateInvitation(
+    organizationId: string,
+    invitationId: string,
+    tokenHashValue: string,
+    expiresAt: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      const updated = await transaction
+        .update(organizationInvitations)
+        .set({ tokenHash: tokenHashValue, expiresAt: new Date(expiresAt), revokedAt: null })
+        .where(
+          and(
+            eq(organizationInvitations.organizationId, organizationId),
+            eq(organizationInvitations.id, invitationId),
+            sql`${organizationInvitations.acceptedAt} is null`,
+          ),
+        )
+        .returning({ id: organizationInvitations.id });
+      if (!updated[0]) throw new SecurityError("NOT_FOUND", "Pending invitation not found");
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async revokeInvitation(
+    organizationId: string,
+    invitationId: string,
+    revokedAt: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      const updated = await transaction
+        .update(organizationInvitations)
+        .set({ revokedAt: new Date(revokedAt) })
+        .where(
+          and(
+            eq(organizationInvitations.organizationId, organizationId),
+            eq(organizationInvitations.id, invitationId),
+            sql`${organizationInvitations.acceptedAt} is null`,
+          ),
+        )
+        .returning({ id: organizationInvitations.id });
+      if (!updated[0]) throw new SecurityError("NOT_FOUND", "Pending invitation not found");
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async acceptInvitation(
+    tokenHashValue: string,
+    userId: string,
+    email: string,
+    acceptedAt: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<string> {
+    return this.database.transaction(async (transaction) => {
+      const rows = await transaction
+        .select()
+        .from(organizationInvitations)
+        .where(eq(organizationInvitations.tokenHash, tokenHashValue))
+        .limit(1)
+        .for("update");
+      const invitation = rows[0] ? fromInvitationRow(rows[0]) : null;
+      if (invitation?.acceptedBy === userId) return invitation.organizationId;
+      assertPersistedInvitation(invitation, email);
+      const timestamp = new Date(acceptedAt);
+      await transaction
+        .insert(organizationMemberships)
+        .values({
+          organizationId: invitation.organizationId,
+          userId,
+          role: invitation.organizationRole,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        })
+        .onConflictDoUpdate({
+          target: [organizationMemberships.organizationId, organizationMemberships.userId],
+          set: { role: invitation.organizationRole, updatedAt: timestamp },
+        });
+      for (const project of invitation.projectRoles) {
+        await transaction
+          .insert(projectMemberships)
+          .values({
+            organizationId: invitation.organizationId,
+            projectId: project.projectId,
+            userId,
+            role: project.role,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          })
+          .onConflictDoUpdate({
+            target: [projectMemberships.projectId, projectMemberships.userId],
+            set: { role: project.role, updatedAt: timestamp },
+          });
+      }
+      await transaction
+        .update(organizationInvitations)
+        .set({ acceptedAt: timestamp, acceptedBy: userId })
+        .where(eq(organizationInvitations.id, invitation.id));
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+      return invitation.organizationId;
+    });
+  }
+
+  async listMembers(organizationId: string): Promise<MemberView[]> {
+    const membershipRows = await this.database
+      .select({ membership: organizationMemberships, user: users })
+      .from(organizationMemberships)
+      .innerJoin(users, eq(users.id, organizationMemberships.userId))
+      .where(eq(organizationMemberships.organizationId, organizationId));
+    const projectRows = await this.database
+      .select()
+      .from(projectMemberships)
+      .where(eq(projectMemberships.organizationId, organizationId));
+    return membershipRows.map(({ membership, user }) => ({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      organizationRole: membership.role as MemberView["organizationRole"],
+      projectRoles: projectRows
+        .filter((item) => item.userId === user.id)
+        .map((item) => ({
+          projectId: item.projectId,
+          role: item.role as ProjectMembership["role"],
+        })),
+    }));
+  }
+
+  async upsertOrganizationMembership(
+    membership: OrganizationMembership,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .insert(organizationMemberships)
+        .values({
+          ...membership,
+          createdAt: new Date(membership.createdAt),
+          updatedAt: new Date(membership.updatedAt),
+        })
+        .onConflictDoUpdate({
+          target: [organizationMemberships.organizationId, organizationMemberships.userId],
+          set: { role: membership.role, updatedAt: new Date(membership.updatedAt) },
+        });
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async removeOrganizationMembership(
+    organizationId: string,
+    userId: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .delete(organizationMemberships)
+        .where(
+          and(
+            eq(organizationMemberships.organizationId, organizationId),
+            eq(organizationMemberships.userId, userId),
+          ),
+        );
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async upsertProjectMembership(
+    membership: ProjectMembership,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .insert(projectMemberships)
+        .values({
+          ...membership,
+          createdAt: new Date(membership.createdAt),
+          updatedAt: new Date(membership.updatedAt),
+        })
+        .onConflictDoUpdate({
+          target: [projectMemberships.projectId, projectMemberships.userId],
+          set: { role: membership.role, updatedAt: new Date(membership.updatedAt) },
+        });
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async removeProjectMembership(
+    organizationId: string,
+    projectId: string,
+    userId: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .delete(projectMemberships)
+        .where(
+          and(
+            eq(projectMemberships.organizationId, organizationId),
+            eq(projectMemberships.projectId, projectId),
+            eq(projectMemberships.userId, userId),
+          ),
+        );
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async putSecret(secret: VaultSecret, auditEvent: SecurityAuditEvent): Promise<VaultSecret> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .insert(vaultSecrets)
+        .values(toVaultSecretRow(secret))
+        .onConflictDoUpdate({
+          target: vaultSecrets.id,
+          set: {
+            name: secret.name,
+            ciphertext: secret.ciphertext,
+            iv: secret.iv,
+            authTag: secret.authTag,
+            keyVersion: secret.keyVersion,
+            updatedAt: new Date(secret.updatedAt),
+            deletedAt: null,
+          },
+        });
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+    return secret;
+  }
+
+  async getSecretById(
+    organizationId: string,
+    projectId: string,
+    secretId: string,
+  ): Promise<VaultSecret | null> {
+    const rows = await this.database
+      .select()
+      .from(vaultSecrets)
+      .where(
+        and(
+          eq(vaultSecrets.organizationId, organizationId),
+          eq(vaultSecrets.projectId, projectId),
+          eq(vaultSecrets.id, secretId),
+        ),
+      )
+      .limit(1);
+    return rows[0] ? fromVaultSecretRow(rows[0]) : null;
+  }
+
+  async listSecrets(organizationId: string, projectId: string): Promise<VaultSecret[]> {
+    const rows = await this.database
+      .select()
+      .from(vaultSecrets)
+      .where(
+        and(
+          eq(vaultSecrets.organizationId, organizationId),
+          eq(vaultSecrets.projectId, projectId),
+          sql`${vaultSecrets.deletedAt} is null`,
+        ),
+      )
+      .orderBy(asc(vaultSecrets.name));
+    return rows.map(fromVaultSecretRow);
+  }
+
+  async deleteSecret(
+    organizationId: string,
+    projectId: string,
+    secretId: string,
+    deletedAt: string,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .update(vaultSecrets)
+        .set({ deletedAt: new Date(deletedAt), updatedAt: new Date(deletedAt) })
+        .where(
+          and(
+            eq(vaultSecrets.organizationId, organizationId),
+            eq(vaultSecrets.projectId, projectId),
+            eq(vaultSecrets.id, secretId),
+          ),
+        );
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+  }
+
+  async listAuditEvents(
+    organizationId: string,
+    projectId: string | undefined,
+    limit: number,
+  ): Promise<SecurityAuditEvent[]> {
+    const securityRows = await this.database
+      .select()
+      .from(securityAuditEvents)
+      .where(
+        and(
+          eq(securityAuditEvents.organizationId, organizationId),
+          projectId ? eq(securityAuditEvents.projectId, projectId) : undefined,
+        ),
+      )
+      .orderBy(sql`${securityAuditEvents.createdAt} desc`)
+      .limit(limit);
+    const domainRows = await this.database
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.organizationId, organizationId),
+          projectId ? eq(auditEvents.projectId, projectId) : undefined,
+        ),
+      )
+      .orderBy(sql`${auditEvents.createdAt} desc`)
+      .limit(limit);
+    return [
+      ...securityRows.map(fromSecurityAuditRow),
+      ...domainRows.map((row): SecurityAuditEvent => ({
+        id: row.id,
+        organizationId: row.organizationId,
+        projectId: row.projectId,
+        actorId: row.actorId,
+        action: row.action,
+        outcome: "success",
+        resourceType: row.resourceType,
+        resourceId: row.resourceId,
+        ipAddress: typeof row.data.ipAddress === "string" ? row.data.ipAddress : null,
+        userAgent: typeof row.data.userAgent === "string" ? row.data.userAgent : null,
+        requestId: typeof row.data.requestId === "string" ? row.data.requestId : "system",
+        data: row.data,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    ]
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, limit);
+  }
+
+  async getRetentionPolicy(
+    organizationId: string,
+    projectId: string,
+  ): Promise<RetentionPolicy | null> {
+    const rows = await this.database
+      .select()
+      .from(retentionPolicies)
+      .where(
+        and(
+          eq(retentionPolicies.organizationId, organizationId),
+          eq(retentionPolicies.projectId, projectId),
+        ),
+      )
+      .limit(1);
+    return rows[0] ? { ...rows[0], updatedAt: rows[0].updatedAt.toISOString() } : null;
+  }
+
+  async putRetentionPolicy(
+    policy: RetentionPolicy,
+    auditEvent: SecurityAuditEvent,
+  ): Promise<RetentionPolicy> {
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .insert(retentionPolicies)
+        .values({ ...policy, updatedAt: new Date(policy.updatedAt) })
+        .onConflictDoUpdate({
+          target: [retentionPolicies.organizationId, retentionPolicies.projectId],
+          set: {
+            runDays: policy.runDays,
+            artifactDays: policy.artifactDays,
+            auditDays: policy.auditDays,
+            updatedBy: policy.updatedBy,
+            updatedAt: new Date(policy.updatedAt),
+          },
+        });
+      await transaction.insert(securityAuditEvents).values(toSecurityAuditRow(auditEvent));
+    });
+    return policy;
+  }
+
+  async getOrganizationQuota(organizationId: string): Promise<OrganizationQuota | null> {
+    const rows = await this.database
+      .select()
+      .from(organizationQuotas)
+      .where(eq(organizationQuotas.organizationId, organizationId))
+      .limit(1);
+    return rows[0] ? { ...rows[0], updatedAt: rows[0].updatedAt.toISOString() } : null;
+  }
+
+  async listExpiredArtifacts(
+    now: string,
+    limit: number,
+  ): Promise<Array<{ id: string; storageKey: string }>> {
+    const rows = await this.database
+      .select({ id: runArtifacts.id, storageKey: runArtifacts.storageKey })
+      .from(runArtifacts)
+      .innerJoin(
+        retentionPolicies,
+        and(
+          eq(retentionPolicies.organizationId, runArtifacts.organizationId),
+          eq(retentionPolicies.projectId, runArtifacts.projectId),
+        ),
+      )
+      .where(
+        sql`${runArtifacts.createdAt} < (${new Date(now)}::timestamptz - (${retentionPolicies.artifactDays} * interval '1 day'))`,
+      )
+      .limit(limit);
+    return rows;
+  }
+
+  async deleteArtifactRecords(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.database.delete(runArtifacts).where(inArray(runArtifacts.id, ids));
+  }
+
+  async purgeExpiredRuns(now: string, limit: number): Promise<number> {
+    const expired = await this.database
+      .select({ id: runs.id })
+      .from(runs)
+      .innerJoin(
+        retentionPolicies,
+        and(
+          eq(retentionPolicies.organizationId, runs.organizationId),
+          eq(retentionPolicies.projectId, runs.projectId),
+        ),
+      )
+      .where(
+        and(
+          inArray(runs.status, ["succeeded", "failed", "cancelled"]),
+          sql`${runs.finishedAt} < (${new Date(now)}::timestamptz - (${retentionPolicies.runDays} * interval '1 day'))`,
+        ),
+      )
+      .limit(limit);
+    const ids = expired.map((item) => item.id);
+    if (ids.length === 0) return 0;
+    await this.database.transaction(async (transaction) => {
+      await transaction.delete(runArtifacts).where(inArray(runArtifacts.runId, ids));
+      await transaction.delete(runStepResults).where(inArray(runStepResults.runId, ids));
+      await transaction.delete(runAttempts).where(inArray(runAttempts.runId, ids));
+      await transaction.delete(runSnapshots).where(inArray(runSnapshots.runId, ids));
+      await transaction.delete(outboxEvents).where(inArray(outboxEvents.runId, ids));
+      await transaction.delete(runs).where(inArray(runs.id, ids));
+    });
+    return ids.length;
+  }
+
+  async purgeExpiredAuditEvents(now: string, limit: number): Promise<number> {
+    const securityRows = await this.database
+      .select({ id: securityAuditEvents.id })
+      .from(securityAuditEvents)
+      .innerJoin(
+        retentionPolicies,
+        and(
+          eq(retentionPolicies.organizationId, securityAuditEvents.organizationId),
+          eq(retentionPolicies.projectId, securityAuditEvents.projectId),
+        ),
+      )
+      .where(
+        sql`${securityAuditEvents.createdAt} < (${new Date(now)}::timestamptz - (${retentionPolicies.auditDays} * interval '1 day'))`,
+      )
+      .limit(limit);
+    const domainRows = await this.database
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .innerJoin(
+        retentionPolicies,
+        and(
+          eq(retentionPolicies.organizationId, auditEvents.organizationId),
+          eq(retentionPolicies.projectId, auditEvents.projectId),
+        ),
+      )
+      .where(
+        sql`${auditEvents.createdAt} < (${new Date(now)}::timestamptz - (${retentionPolicies.auditDays} * interval '1 day'))`,
+      )
+      .limit(limit);
+    const securityIds = securityRows.map((item) => item.id);
+    const domainIds = domainRows.map((item) => item.id);
+    await this.database.transaction(async (transaction) => {
+      if (securityIds.length) {
+        await transaction
+          .delete(securityAuditEvents)
+          .where(inArray(securityAuditEvents.id, securityIds));
+      }
+      if (domainIds.length) {
+        await transaction.delete(auditEvents).where(inArray(auditEvents.id, domainIds));
+      }
+    });
+    return securityIds.length + domainIds.length;
   }
 
   async createOrganization(record: CreateOrganizationRecord): Promise<Organization> {
@@ -1187,6 +2027,120 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
 
 function toOrganizationRow(value: Organization) {
   return { ...value, createdAt: new Date(value.createdAt) };
+}
+
+function toUserRow(value: User) {
+  return {
+    ...value,
+    emailVerifiedAt: value.emailVerifiedAt ? new Date(value.emailVerifiedAt) : null,
+    createdAt: new Date(value.createdAt),
+    updatedAt: new Date(value.updatedAt),
+  };
+}
+
+function fromUserRow(value: typeof users.$inferSelect): User {
+  return {
+    ...value,
+    status: value.status as User["status"],
+    emailVerifiedAt: value.emailVerifiedAt?.toISOString() ?? null,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+  };
+}
+
+function toSessionRow(value: Session) {
+  return {
+    ...value,
+    expiresAt: new Date(value.expiresAt),
+    lastSeenAt: new Date(value.lastSeenAt),
+    revokedAt: value.revokedAt ? new Date(value.revokedAt) : null,
+    createdAt: new Date(value.createdAt),
+  };
+}
+
+function fromSessionRow(value: typeof userSessions.$inferSelect): Session {
+  return {
+    ...value,
+    expiresAt: value.expiresAt.toISOString(),
+    lastSeenAt: value.lastSeenAt.toISOString(),
+    revokedAt: value.revokedAt?.toISOString() ?? null,
+    createdAt: value.createdAt.toISOString(),
+  };
+}
+
+function toInvitationRow(value: OrganizationInvitation) {
+  return {
+    ...value,
+    expiresAt: new Date(value.expiresAt),
+    acceptedAt: value.acceptedAt ? new Date(value.acceptedAt) : null,
+    revokedAt: value.revokedAt ? new Date(value.revokedAt) : null,
+    createdAt: new Date(value.createdAt),
+  };
+}
+
+function fromInvitationRow(
+  value: typeof organizationInvitations.$inferSelect,
+): OrganizationInvitation {
+  return {
+    ...value,
+    organizationRole: value.organizationRole as OrganizationInvitation["organizationRole"],
+    expiresAt: value.expiresAt.toISOString(),
+    acceptedAt: value.acceptedAt?.toISOString() ?? null,
+    revokedAt: value.revokedAt?.toISOString() ?? null,
+    createdAt: value.createdAt.toISOString(),
+  };
+}
+
+function invitationStatus(invitation: OrganizationInvitation): InvitationPreview["status"] {
+  if (invitation.revokedAt) return "revoked";
+  if (invitation.acceptedAt) return "accepted";
+  if (Date.parse(invitation.expiresAt) <= Date.now()) return "expired";
+  return "pending";
+}
+
+function assertPersistedInvitation(
+  invitation: OrganizationInvitation | null,
+  email: string,
+): asserts invitation is OrganizationInvitation {
+  if (!invitation) throw new SecurityError("NOT_FOUND", "Invitation not found");
+  if (invitation.revokedAt) throw new SecurityError("CONFLICT", "Invitation has been revoked");
+  if (invitation.acceptedAt) throw new SecurityError("CONFLICT", "Invitation was already used");
+  if (Date.parse(invitation.expiresAt) <= Date.now()) {
+    throw new SecurityError("CONFLICT", "Invitation has expired");
+  }
+  if (invitation.email !== email.trim().toLowerCase()) {
+    throw new SecurityError("ACCESS_DENIED", "Invitation belongs to another email address");
+  }
+}
+
+function toSecurityAuditRow(value: SecurityAuditEvent) {
+  return { ...value, createdAt: new Date(value.createdAt) };
+}
+
+function fromSecurityAuditRow(value: typeof securityAuditEvents.$inferSelect): SecurityAuditEvent {
+  return {
+    ...value,
+    outcome: value.outcome as SecurityAuditEvent["outcome"],
+    createdAt: value.createdAt.toISOString(),
+  };
+}
+
+function toVaultSecretRow(value: VaultSecret) {
+  return {
+    ...value,
+    createdAt: new Date(value.createdAt),
+    updatedAt: new Date(value.updatedAt),
+    deletedAt: value.deletedAt ? new Date(value.deletedAt) : null,
+  };
+}
+
+function fromVaultSecretRow(value: typeof vaultSecrets.$inferSelect): VaultSecret {
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+    deletedAt: value.deletedAt?.toISOString() ?? null,
+  };
 }
 
 function toProjectRow(value: Project) {

@@ -5,9 +5,9 @@ import {
   workflowListResponseSchema,
   workflowPublicationSchema,
   workflowSchema,
-} from "@flits/contracts";
-import { ControlPlaneService } from "@flits/domain";
-import { InMemoryControlPlaneRepository } from "@flits/persistence";
+} from "@autrilo/contracts";
+import { ControlPlaneService } from "@autrilo/domain";
+import { InMemoryControlPlaneRepository } from "@autrilo/persistence";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -50,7 +50,7 @@ describe("workflow authoring API", () => {
   it("creates, revises and publishes immutable workflow versions", async () => {
     const createResponse = await request(app)
       .post(collectionPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "login", name: "Login", definition: loginDefinition })
       .expect(201);
     const created = workflowSchema.parse(createResponse.body);
@@ -71,7 +71,7 @@ describe("workflow authoring API", () => {
     };
     const updateResponse = await request(app)
       .put(`${collectionPath}/${created.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, name: "Login and verify", definition: revisedDefinition })
       .expect(200);
     const updated = workflowSchema.parse(updateResponse.body);
@@ -79,7 +79,7 @@ describe("workflow authoring API", () => {
 
     const publishResponse = await request(app)
       .post(`${collectionPath}/${created.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .set("x-request-id", "publish-login-v1")
       .send({ expectedRevision: 2 })
       .expect(201);
@@ -108,13 +108,13 @@ describe("workflow authoring API", () => {
     const workflow = await createWorkflow("login", "Login");
     await request(app)
       .put(`${collectionPath}/${workflow.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, definition: loginDefinition })
       .expect(200);
 
     const stale = await request(app)
       .put(`${collectionPath}/${workflow.id}/draft`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 1, definition: loginDefinition })
       .expect(409);
     expect(stale.body.error).toMatchObject({
@@ -124,12 +124,12 @@ describe("workflow authoring API", () => {
 
     await request(app)
       .post(`${collectionPath}/${workflow.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 2 })
       .expect(201);
     const duplicate = await request(app)
       .post(`${collectionPath}/${workflow.id}/publish`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ expectedRevision: 2 })
       .expect(409);
     expect(duplicate.body.error.message).toContain("already published");
@@ -138,7 +138,7 @@ describe("workflow authoring API", () => {
   it("rejects semantically unsafe definitions", async () => {
     const response = await request(app)
       .post(collectionPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({
         slug: "unsafe",
         name: "Unsafe",
@@ -175,7 +175,7 @@ describe("workflow authoring API", () => {
   async function createWorkflow(slug: string, name: string) {
     const response = await request(app)
       .post(collectionPath)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug, name, definition: loginDefinition })
       .expect(201);
     return workflowSchema.parse(response.body);
@@ -184,19 +184,19 @@ describe("workflow authoring API", () => {
   async function bootstrapApplication(): Promise<string> {
     const organizationResponse = await request(app)
       .post("/api/v1/organizations")
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "demo", name: "Demo" })
       .expect(201);
     const organization = organizationSchema.parse(organizationResponse.body);
     const projectResponse = await request(app)
       .post(`/api/v1/organizations/${organization.id}/projects`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "web", name: "Web" })
       .expect(201);
     const project = projectSchema.parse(projectResponse.body);
     const applicationResponse = await request(app)
       .post(`/api/v1/organizations/${organization.id}/projects/${project.id}/applications`)
-      .set("x-flits-actor-id", actorId)
+      .set("x-autrilo-actor-id", actorId)
       .send({ slug: "youtube", name: "YouTube", allowedDomains: ["https://youtube.com"] })
       .expect(201);
     const application = applicationRegistrationSchema.parse(applicationResponse.body);

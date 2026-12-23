@@ -10,4 +10,8 @@ allowBuilds:
 minimumReleaseAge: 1440
 
 minimumReleaseAgeExclude:
-  - "@flits/*"
+  - "@autrilo/*"
+
+overrides:
+  decode-uri-component: 0.5.1
+  stream-json: 3.8.0
