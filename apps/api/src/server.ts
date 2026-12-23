@@ -10,6 +10,7 @@ import { PostgresControlPlaneRepository } from "@flits/persistence";
 import { BullRunQueue } from "@flits/queue";
 
 import { createApp } from "./app.js";
+import { FileArtifactContentReader, ObjectArtifactContentReader } from "./artifact-reader.js";
 
 export async function startApi(config: ApiConfig) {
   const logger = createLogger({
@@ -27,6 +28,15 @@ export async function startApi(config: ApiConfig) {
   const runQueue = new BullRunQueue(config.redisUrl);
   const runs = new RunService(repository, repository, repository);
   const runOutbox = new RunOutboxDispatcher(repository, runQueue);
+  const artifactReader =
+    config.artifactStore === "filesystem"
+      ? new FileArtifactContentReader(config.artifactRoot)
+      : new ObjectArtifactContentReader({
+          endpoint: config.objectStorageEndpoint,
+          accessKey: config.objectStorageAccessKey,
+          secretKey: config.objectStorageSecretKey,
+          bucket: config.objectStorageBucket,
+        });
   const app = createApp({
     environment: config.nodeEnv,
     logLevel: config.logLevel,
@@ -34,6 +44,7 @@ export async function startApi(config: ApiConfig) {
     datasets,
     runs,
     runOutbox,
+    artifactReader,
   });
 
   const server = app.listen(config.port, config.host, () => {

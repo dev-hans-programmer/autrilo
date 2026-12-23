@@ -19,6 +19,7 @@ import { createControlPlaneRouter } from "./routes/control-plane.js";
 import { createDatasetRouter } from "./routes/datasets.js";
 import { createRunRouter } from "./routes/runs.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
+import type { ArtifactContentReader } from "./artifact-reader.js";
 
 const version = "0.7.0";
 const tracer = getTracer("@flits/api");
@@ -30,6 +31,7 @@ export interface AppOptions {
   datasets?: DatasetService;
   runs?: RunService;
   runOutbox?: RunOutboxDispatcher;
+  artifactReader?: ArtifactContentReader;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -120,7 +122,7 @@ export function createApp(options: AppOptions = {}): Express {
     app.use("/api/v1", createDatasetRouter(options.datasets));
   }
   if (options.runs && options.runOutbox) {
-    app.use("/api/v1", createRunRouter(options.runs, options.runOutbox));
+    app.use("/api/v1", createRunRouter(options.runs, options.runOutbox, options.artifactReader));
   }
 
   app.use((_request, response) => {

@@ -17,6 +17,7 @@ export class RunExecutor {
     private readonly artifacts: ArtifactStore,
     private readonly secrets: SecretProvider,
     private readonly workerId: string,
+    private readonly screenshotMode: "off" | "failures" | "every-step" = "every-step",
   ) {}
 
   async execute(scope: {
@@ -73,6 +74,7 @@ export class RunExecutor {
             data,
             session,
             secretProvider: this.secrets,
+            screenshotMode: this.screenshotMode,
           });
         } catch (error) {
           span.recordException(

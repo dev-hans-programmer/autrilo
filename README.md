@@ -60,6 +60,6 @@ pnpm build
 
 ## Current scope
 
-Phase 7 provides a functional control-plane UI for discovering workspaces, registering applications and environments, authoring and publishing JSON workflows and datasets, triggering browser runs, and inspecting live step-level execution evidence. API request IDs and client-side durations remain visible in the UI for diagnostics.
+Phase 7 provides a functional control-plane UI for discovering workspaces, registering applications and environments, visually authoring workflows, managing datasets, triggering browser runs, and inspecting live step-level execution evidence with screenshot previews. API request IDs and client-side durations remain visible in the UI for diagnostics.
 
 Open `http://127.0.0.1:5173` after `pnpm dev`. See [the Phase 7 architecture note](docs/architecture/phase-7-ui-control-plane.md) and [architecture decisions](docs/adr/).

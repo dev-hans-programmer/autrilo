@@ -43,6 +43,7 @@ export function startWorker(config: WorkerConfig) {
     artifactStore,
     new EnvironmentSecretProvider(),
     workerId,
+    config.screenshotMode,
   );
   void artifactStore.initialize().catch((error) => {
     logger.warn(

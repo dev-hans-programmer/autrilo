@@ -65,6 +65,7 @@ export interface ExecuteWorkflowInput {
   data: DatasetRow;
   session: BrowserSession;
   secretProvider: SecretProvider;
+  screenshotMode?: "off" | "failures" | "every-step";
 }
 
 export async function executeWorkflow(input: ExecuteWorkflowInput): Promise<ExecutionResult> {
@@ -79,6 +80,7 @@ export async function executeWorkflow(input: ExecuteWorkflowInput): Promise<Exec
       try {
         const output = await executeStep(step, input, outputs, artifacts);
         const finished = Date.now();
+        await captureStepEvidence(input, artifacts, step, stepIndex, "succeeded");
         steps.push({
           stepId: step.id,
           stepIndex,
@@ -94,6 +96,7 @@ export async function executeWorkflow(input: ExecuteWorkflowInput): Promise<Exec
       } catch (error) {
         const failure = normalizeExecutionError(error);
         const finished = Date.now();
+        await captureStepEvidence(input, artifacts, step, stepIndex, "failed");
         steps.push({
           stepId: step.id,
           stepIndex,
@@ -127,6 +130,38 @@ export async function executeWorkflow(input: ExecuteWorkflowInput): Promise<Exec
     };
   } finally {
     await input.session.close();
+  }
+}
+
+async function captureStepEvidence(
+  input: ExecuteWorkflowInput,
+  artifacts: ExecutionArtifactPayload[],
+  step: WorkflowStep,
+  stepIndex: number,
+  status: "succeeded" | "failed",
+): Promise<void> {
+  if (step.type === "screenshot") return;
+  const mode = input.screenshotMode ?? "every-step";
+  if (mode === "off" || (mode === "failures" && status !== "failed")) return;
+  try {
+    artifacts.push({
+      stepId: step.id,
+      name: `${String(stepIndex + 1).padStart(3, "0")}-${step.id}-${status}`,
+      kind: "screenshot",
+      contentType: "image/png",
+      bytes: await screenshotWithRetry(input.session),
+    });
+  } catch {
+    // Evidence capture is best-effort and must not change the step's execution result.
+  }
+}
+
+async function screenshotWithRetry(session: BrowserSession): Promise<Uint8Array> {
+  try {
+    return await session.screenshot({ fullPage: false });
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return session.screenshot({ fullPage: false });
   }
 }
 

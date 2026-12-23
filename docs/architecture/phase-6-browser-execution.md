@@ -2,7 +2,7 @@
 
 ## Scope
 
-Phase 6 executes immutable run snapshots in Chromium through Playwright. It persists one attempt per dataset row, every step result, extracted outputs and explicit screenshot artifacts. Scheduling, cancellation, retries with leases, remote browser grids and downloadable artifacts remain later phases.
+Phase 6 executes immutable run snapshots in Chromium through Playwright. It persists one attempt per dataset row, every step result, extracted outputs and screenshot artifacts. Automatic evidence can be configured as `every-step`, `failures` or `off`; explicit screenshot steps remain independent of that setting. Scheduling, cancellation, retries with leases and remote browser grids remain later phases.
 
 ## Architecture
 
@@ -45,7 +45,7 @@ Screenshot bytes flow through an `ArtifactStore` port. The default S3-compatible
 
 ## API surface
 
-`GET /organizations/:organizationId/projects/:projectId/runs/:runId/execution` returns the current run status and ordered attempts containing step results and artifact metadata.
+`GET /organizations/:organizationId/projects/:projectId/runs/:runId/execution` returns the current run status and ordered attempts containing step results and artifact metadata. Tenant-scoped artifact content is streamed inline through `/runs/:runId/artifacts/:artifactId/content` without exposing object-storage credentials.
 
 ## Observability and safety
 

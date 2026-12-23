@@ -9,6 +9,7 @@ describe("loadApiConfig", () => {
     expect(config.host).toBe("127.0.0.1");
     expect(config.port).toBe(3000);
     expect(config.telemetryDisabled).toBe(false);
+    expect(config.artifactStore).toBe("object");
   });
 
   it("rejects invalid ports", () => {
@@ -30,5 +31,6 @@ describe("loadApiConfig", () => {
     expect(config.artifactRoot).toBe("./data/artifacts");
     expect(config.artifactStore).toBe("object");
     expect(config.objectStorageBucket).toBe("flits-artifacts");
+    expect(config.screenshotMode).toBe("every-step");
   });
 });

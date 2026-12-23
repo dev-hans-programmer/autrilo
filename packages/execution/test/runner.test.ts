@@ -96,7 +96,15 @@ describe("workflow execution engine", () => {
     expect(result.status).toBe("succeeded");
     expect(result.outputs).toEqual({ heading: "Welcome Hasan" });
     expect(result.steps).toHaveLength(9);
-    expect(result.artifacts[0]).toMatchObject({ name: "result", kind: "screenshot" });
+    expect(result.artifacts).toHaveLength(9);
+    expect(result.artifacts.find((artifact) => artifact.name === "result")).toMatchObject({
+      stepId: "capture",
+      kind: "screenshot",
+    });
+    expect(result.artifacts[0]).toMatchObject({
+      stepId: "open",
+      name: "001-open-succeeded",
+    });
     expect(session.calls[0]).toBe("goto:https://example.com/search?q=playwright");
     expect(session.closed).toBe(true);
   });
@@ -131,7 +139,62 @@ describe("workflow execution engine", () => {
       errorCode: "ASSERTION_FAILED",
       steps: [{ stepId: "assert", status: "failed" }],
     });
+    expect(result.artifacts).toMatchObject([
+      { stepId: "assert", name: "001-assert-failed", kind: "screenshot" },
+    ]);
     expect(session.closed).toBe(true);
+  });
+
+  it("supports failure-only and disabled automatic evidence modes", async () => {
+    const definition = {
+      schemaVersion: 1 as const,
+      steps: [{ id: "open", type: "goto" as const, url: "/" }],
+    };
+    const base = {
+      definition,
+      baseUrl: "https://example.com",
+      allowedOrigins: ["https://example.com"],
+      environment: {},
+      secretReferences: {},
+      data: {},
+      secretProvider: secrets,
+    };
+    const failureOnly = await executeWorkflow({
+      ...base,
+      session: new FakeSession(),
+      screenshotMode: "failures",
+    });
+    const disabled = await executeWorkflow({
+      ...base,
+      session: new FakeSession(),
+      screenshotMode: "off",
+    });
+    expect(failureOnly.artifacts).toEqual([]);
+    expect(disabled.artifacts).toEqual([]);
+  });
+
+  it("retries automatic evidence once during page transitions", async () => {
+    class TransitioningSession extends FakeSession {
+      attempts = 0;
+      override async screenshot() {
+        this.attempts += 1;
+        if (this.attempts === 1) throw new Error("page is navigating");
+        return new Uint8Array([1, 2, 3]);
+      }
+    }
+    const session = new TransitioningSession();
+    const result = await executeWorkflow({
+      definition: { schemaVersion: 1, steps: [{ id: "open", type: "goto", url: "/" }] },
+      baseUrl: "https://example.com",
+      allowedOrigins: ["https://example.com"],
+      environment: {},
+      secretReferences: {},
+      data: {},
+      session,
+      secretProvider: secrets,
+    });
+    expect(result.artifacts).toMatchObject([{ stepId: "open", name: "001-open-succeeded" }]);
+    expect(session.attempts).toBe(2);
   });
 
   it("blocks navigation after template interpolation when the origin is not trusted", async () => {

@@ -19,6 +19,9 @@ import type {
   RunExecutionDetails,
   RunListResponse,
   TriggerRunRequest,
+  UpdateDatasetDraftRequest,
+  UpdateWorkflowDraftRequest,
+  Workflow,
   WorkflowListResponse,
   WorkflowPublication,
 } from "@flits/contracts";
@@ -204,6 +207,28 @@ export const api = {
       `${applicationPath(organizationId, projectId, applicationId)}/workflows/${workflowId}/publish`,
       { method: "POST", actorId, body: { expectedRevision } },
     ),
+  updateWorkflow: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    workflowId: string,
+    body: UpdateWorkflowDraftRequest,
+  ) =>
+    request<Workflow>(
+      `${applicationPath(organizationId, projectId, applicationId)}/workflows/${workflowId}/draft`,
+      { method: "PUT", actorId, body },
+    ),
+  getWorkflowVersion: (
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    workflowId: string,
+    version: number,
+  ) =>
+    request<WorkflowPublication>(
+      `${applicationPath(organizationId, projectId, applicationId)}/workflows/${workflowId}/versions/${version}`,
+    ),
 
   listDatasets: (organizationId: string, projectId: string) =>
     request<DatasetListResponse>(`${projectPath(organizationId, projectId)}/datasets?limit=100`),
@@ -233,6 +258,26 @@ export const api = {
         body: { expectedRevision },
       },
     ),
+  updateDataset: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    datasetId: string,
+    body: UpdateDatasetDraftRequest,
+  ) =>
+    request<DatasetPublication["dataset"]>(
+      `${projectPath(organizationId, projectId)}/datasets/${datasetId}/draft`,
+      { method: "PUT", actorId, body },
+    ),
+  getDatasetVersion: (
+    organizationId: string,
+    projectId: string,
+    datasetId: string,
+    version: number,
+  ) =>
+    request<DatasetPublication>(
+      `${projectPath(organizationId, projectId)}/datasets/${datasetId}/versions/${version}`,
+    ),
 
   listRuns: (organizationId: string, projectId: string) =>
     request<RunListResponse>(`${projectPath(organizationId, projectId)}/runs?limit=100`),
@@ -252,4 +297,11 @@ export const api = {
     request<RunExecutionDetails>(
       `${projectPath(organizationId, projectId)}/runs/${runId}/execution`,
     ),
+  artifactContentUrl: (
+    organizationId: string,
+    projectId: string,
+    runId: string,
+    artifactId: string,
+  ) =>
+    `${apiRoot}${projectPath(organizationId, projectId)}/runs/${runId}/artifacts/${artifactId}/content`,
 };

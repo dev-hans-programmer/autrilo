@@ -238,6 +238,9 @@ importers:
       helmet:
         specifier: 9.0.0
         version: 9.0.0
+      minio:
+        specifier: 8.0.7
+        version: 8.0.7
       pino-http:
         specifier: 11.0.0
         version: 11.0.0

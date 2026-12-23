@@ -7,12 +7,18 @@ import {
 } from "@flits/domain";
 import { getTracer, SpanStatusCode } from "@flits/observability";
 import { Router, type Request } from "express";
+import { pipeline } from "node:stream/promises";
 
+import type { ArtifactContentReader } from "../artifact-reader.js";
 import { mutationContext } from "./control-plane.js";
 
 const tracer = getTracer("@flits/api/runs");
 
-export function createRunRouter(service: RunService, outbox: RunOutboxDispatcher): Router {
+export function createRunRouter(
+  service: RunService,
+  outbox: RunOutboxDispatcher,
+  artifactReader?: ArtifactContentReader,
+): Router {
   const router = Router();
   const collection = "/organizations/:organizationId/projects/:projectId/runs";
 
@@ -83,7 +89,29 @@ export function createRunRouter(service: RunService, outbox: RunOutboxDispatcher
     );
   });
 
+  router.get(`${collection}/:runId/artifacts/:artifactId/content`, async (request, response) => {
+    const scope = { ...runScope(request), runId: identifierSchema.parse(request.params.runId) };
+    const artifactId = identifierSchema.parse(request.params.artifactId);
+    const execution = await service.getRunExecution(scope);
+    const artifact = execution.attempts
+      .flatMap((attempt) => attempt.artifacts)
+      .find((candidate) => candidate.id === artifactId);
+    if (!artifact) throw new DomainError("RESOURCE_NOT_FOUND", "Run artifact not found");
+    if (!artifactReader) throw new Error("Artifact content reader is not configured");
+
+    response.status(200);
+    response.setHeader("Content-Type", artifact.contentType);
+    response.setHeader("Content-Length", String(artifact.byteSize));
+    response.setHeader("Content-Disposition", `inline; filename="${safeName(artifact.name)}.png"`);
+    response.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    await pipeline(await artifactReader.open(artifact.storageKey), response);
+  });
+
   return router;
+}
+
+function safeName(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_.-]+/g, "-").slice(0, 120) || "artifact";
 }
 
 function runScope(request: Request): RunScope {

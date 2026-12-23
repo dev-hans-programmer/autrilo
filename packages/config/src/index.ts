@@ -26,6 +26,12 @@ const apiEnvironmentSchema = commonEnvironmentSchema.extend({
   API_PORT: z.coerce.number().int().positive().max(65_535).default(3000),
   RUN_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(250).default(1_000),
   RUN_DISPATCH_BATCH_SIZE: z.coerce.number().int().positive().max(1_000).default(50),
+  ARTIFACT_STORE: z.enum(["object", "filesystem"]).default("object"),
+  ARTIFACT_ROOT: z.string().min(1).default("./data/artifacts"),
+  OBJECT_STORAGE_ENDPOINT: z.url().default("http://127.0.0.1:9000"),
+  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
+  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
+  OBJECT_STORAGE_BUCKET: z.string().min(3).max(63).default("flits-artifacts"),
 });
 
 const workerEnvironmentSchema = commonEnvironmentSchema.extend({
@@ -35,6 +41,7 @@ const workerEnvironmentSchema = commonEnvironmentSchema.extend({
   WORKER_RUN_CONCURRENCY: z.coerce.number().int().positive().max(100).default(2),
   WORKER_BROWSER_HEADLESS: trueByDefaultBoolean,
   WORKER_BROWSER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
+  WORKER_SCREENSHOT_MODE: z.enum(["off", "failures", "every-step"]).default("every-step"),
   ARTIFACT_STORE: z.enum(["object", "filesystem"]).default("object"),
   ARTIFACT_ROOT: z.string().min(1).default("./data/artifacts"),
   OBJECT_STORAGE_ENDPOINT: z.url().default("http://127.0.0.1:9000"),
@@ -67,6 +74,12 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     port: parsed.API_PORT,
     runDispatchIntervalMs: parsed.RUN_DISPATCH_INTERVAL_MS,
     runDispatchBatchSize: parsed.RUN_DISPATCH_BATCH_SIZE,
+    artifactStore: parsed.ARTIFACT_STORE,
+    artifactRoot: parsed.ARTIFACT_ROOT,
+    objectStorageEndpoint: parsed.OBJECT_STORAGE_ENDPOINT,
+    objectStorageAccessKey: parsed.OBJECT_STORAGE_ACCESS_KEY,
+    objectStorageSecretKey: parsed.OBJECT_STORAGE_SECRET_KEY,
+    objectStorageBucket: parsed.OBJECT_STORAGE_BUCKET,
   } as const;
 }
 
@@ -88,6 +101,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     runConcurrency: parsed.WORKER_RUN_CONCURRENCY,
     browserHeadless: parsed.WORKER_BROWSER_HEADLESS,
     browserTimeoutMs: parsed.WORKER_BROWSER_TIMEOUT_MS,
+    screenshotMode: parsed.WORKER_SCREENSHOT_MODE,
     artifactStore: parsed.ARTIFACT_STORE,
     artifactRoot: parsed.ARTIFACT_ROOT,
     objectStorageEndpoint: parsed.OBJECT_STORAGE_ENDPOINT,

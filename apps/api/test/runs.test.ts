@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+
 import {
   applicationRegistrationSchema,
   datasetPublicationSchema,
@@ -68,6 +71,7 @@ describe("run orchestration API", () => {
       datasets,
       runs,
       runOutbox,
+      artifactReader: { open: async () => Readable.from([Buffer.from([1, 2, 3])]) },
     });
     ({ runPath, runRequest } = await bootstrapPublishedResources());
   });
@@ -138,6 +142,62 @@ describe("run orchestration API", () => {
       .send({ ...runRequest, dataset: undefined })
       .expect(409);
     expect(conflict.body.error.message).toContain("Idempotency key");
+  });
+
+  it("serves only artifact content attached to the scoped run", async () => {
+    const creation = runCreationSchema.parse(
+      (
+        await request(app)
+          .post(runPath)
+          .set("x-flits-actor-id", actorId)
+          .set("Idempotency-Key", "artifact-content")
+          .send(runRequest)
+          .expect(202)
+      ).body,
+    );
+    const attemptId = randomUUID();
+    const artifactId = randomUUID();
+    const timestamp = new Date().toISOString();
+    repository.runAttempts.set(attemptId, {
+      id: attemptId,
+      runId: creation.run.id,
+      organizationId: creation.run.organizationId,
+      projectId: creation.run.projectId,
+      caseIndex: 0,
+      datasetRowIndex: 0,
+      attemptNumber: 1,
+      status: "succeeded",
+      workerId: "worker-test",
+      outputs: {},
+      errorCode: null,
+      errorMessage: null,
+      startedAt: timestamp,
+      finishedAt: timestamp,
+    });
+    repository.runArtifacts.set(artifactId, {
+      id: artifactId,
+      attemptId,
+      runId: creation.run.id,
+      organizationId: creation.run.organizationId,
+      projectId: creation.run.projectId,
+      stepId: "open",
+      name: "001-open-succeeded",
+      kind: "screenshot",
+      contentType: "image/png",
+      storageKey: "scoped/image.png",
+      byteSize: 3,
+      checksum: "a".repeat(64),
+      createdAt: timestamp,
+    });
+
+    const content = await request(app)
+      .get(`${runPath}/${creation.run.id}/artifacts/${artifactId}/content`)
+      .expect("Content-Type", "image/png")
+      .expect(200);
+    expect(content.body).toEqual(Buffer.from([1, 2, 3]));
+    await request(app)
+      .get(`${runPath}/${creation.run.id}/artifacts/${randomUUID()}/content`)
+      .expect(404);
   });
 
   it("lists runs and exposes worker acceptance", async () => {

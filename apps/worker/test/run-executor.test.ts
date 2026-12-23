@@ -81,8 +81,10 @@ describe("run executor", () => {
       outputs: { heading: "result" },
     });
     expect(execution?.attempts[0]?.steps).toHaveLength(3);
-    expect(execution?.attempts[0]?.artifacts[0]).toMatchObject({
-      name: "result",
+    expect(execution?.attempts[0]?.artifacts).toHaveLength(3);
+    expect(
+      execution?.attempts[0]?.artifacts.find((artifact) => artifact.name === "result"),
+    ).toMatchObject({
       kind: "screenshot",
       byteSize: 3,
     });

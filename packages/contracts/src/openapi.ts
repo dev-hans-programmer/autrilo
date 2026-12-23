@@ -71,6 +71,7 @@ const applicationId = pathParameter("applicationId");
 const workflowId = pathParameter("workflowId");
 const datasetId = pathParameter("datasetId");
 const runId = pathParameter("runId");
+const artifactId = pathParameter("artifactId");
 const idempotencyHeader = {
   name: "Idempotency-Key",
   in: "header",
@@ -418,6 +419,21 @@ export const openApiDocument = {
         },
       },
     },
+    "/organizations/{organizationId}/projects/{projectId}/runs/{runId}/artifacts/{artifactId}/content":
+      {
+        get: {
+          operationId: "getRunArtifactContent",
+          tags: ["Runs"],
+          parameters: [organizationId, projectId, runId, artifactId],
+          responses: {
+            "200": {
+              description: "Immutable screenshot content",
+              content: { "image/png": { schema: { type: "string", format: "binary" } } },
+            },
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
   },
   components: {
     schemas: {
