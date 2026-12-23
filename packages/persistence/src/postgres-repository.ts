@@ -22,6 +22,7 @@ import type {
   RunArtifact,
   RunAttempt,
   RunCreation,
+  RunConfiguration,
   RunDispatch,
   RunExecutionDetails,
   RunScope,
@@ -55,6 +56,7 @@ import {
   projects,
   recorderSessionStates,
   runArtifacts,
+  runConfigurations,
   runAttempts,
   runs,
   runSnapshots,
@@ -791,6 +793,59 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     } catch (error) {
       throw mapDatabaseError(error, "Run idempotency key already exists");
     }
+  }
+
+  async saveRunConfiguration(configuration: RunConfiguration): Promise<RunConfiguration> {
+    const rows = await this.database
+      .insert(runConfigurations)
+      .values({
+        ...configuration,
+        createdAt: new Date(configuration.createdAt),
+        updatedAt: new Date(configuration.updatedAt),
+      })
+      .onConflictDoUpdate({
+        target: [runConfigurations.applicationId, runConfigurations.name],
+        set: {
+          environmentId: configuration.environmentId,
+          workflowId: configuration.workflowId,
+          datasetId: configuration.datasetId,
+          browser: configuration.browser,
+          authState: configuration.authState,
+          createdBy: configuration.createdBy,
+          updatedAt: new Date(configuration.updatedAt),
+        },
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) throw new Error("Run configuration was not saved");
+    return {
+      ...row,
+      browser: row.browser as RunConfiguration["browser"],
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listRunConfigurations(
+    scope: RunScope & { applicationId: string },
+  ): Promise<RunConfiguration[]> {
+    const rows = await this.database
+      .select()
+      .from(runConfigurations)
+      .where(
+        and(
+          eq(runConfigurations.organizationId, scope.organizationId),
+          eq(runConfigurations.projectId, scope.projectId),
+          eq(runConfigurations.applicationId, scope.applicationId),
+        ),
+      )
+      .orderBy(asc(runConfigurations.name));
+    return rows.map((row) => ({
+      ...row,
+      browser: row.browser as RunConfiguration["browser"],
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
   async getRun(scope: RunScope & { runId: string }): Promise<RunCreation | null> {

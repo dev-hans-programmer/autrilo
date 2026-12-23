@@ -1,7 +1,10 @@
 import type { BrowserSession } from "@flits/execution";
+import { createDecipheriv, createHash } from "node:crypto";
 import type { ExecutionContext, Locator as WorkflowLocator } from "@flits/workflow";
 import {
   chromium,
+  firefox,
+  webkit,
   type Browser,
   type BrowserContext,
   type Frame,
@@ -10,19 +13,44 @@ import {
 } from "playwright";
 
 export interface BrowserSessionFactory {
-  create(): Promise<BrowserSession>;
+  create(browser?: "chromium" | "firefox" | "webkit", authState?: string): Promise<BrowserSession>;
   isReady(): Promise<boolean>;
   close(): Promise<void>;
 }
 
+function openAuthState(token: string, secret: string): string {
+  const [version, iv, tag, encrypted] = token.split(".");
+  if (version !== "v1" || !iv || !tag || !encrypted)
+    throw new Error("Authentication state token is invalid");
+  const key = createHash("sha256").update(secret).digest();
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
+  decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encrypted, "base64url")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
 export class PlaywrightSessionFactory implements BrowserSessionFactory {
-  private browserPromise: Promise<Browser> | undefined;
+  private readonly browserPromises = new Map<"chromium" | "firefox" | "webkit", Promise<Browser>>();
 
-  constructor(private readonly options: { headless: boolean; defaultTimeoutMs: number }) {}
+  constructor(
+    private readonly options: {
+      headless: boolean;
+      defaultTimeoutMs: number;
+      authStateEncryptionKey: string;
+    },
+  ) {}
 
-  async create(): Promise<BrowserSession> {
-    const browser = await this.browser();
-    const context = await browser.newContext();
+  async create(
+    engine: "chromium" | "firefox" | "webkit" = "chromium",
+    authState?: string,
+  ): Promise<BrowserSession> {
+    const browser = await this.browser(engine);
+    const storageState = authState
+      ? JSON.parse(openAuthState(authState, this.options.authStateEncryptionKey))
+      : undefined;
+    const context = await browser.newContext(storageState ? { storageState } : {});
     const page = await context.newPage();
     page.setDefaultTimeout(this.options.defaultTimeoutMs);
     page.setDefaultNavigationTimeout(this.options.defaultTimeoutMs);
@@ -31,19 +59,25 @@ export class PlaywrightSessionFactory implements BrowserSessionFactory {
 
   async isReady(): Promise<boolean> {
     try {
-      return (await this.browser()).isConnected();
+      return (await this.browser("chromium")).isConnected();
     } catch {
       return false;
     }
   }
 
   async close(): Promise<void> {
-    if (this.browserPromise) await (await this.browserPromise).close();
+    await Promise.all(
+      [...this.browserPromises.values()].map(async (browser) => (await browser).close()),
+    );
   }
 
-  private browser(): Promise<Browser> {
-    this.browserPromise ??= chromium.launch({ headless: this.options.headless });
-    return this.browserPromise;
+  private browser(engine: "chromium" | "firefox" | "webkit"): Promise<Browser> {
+    const existing = this.browserPromises.get(engine);
+    if (existing) return existing;
+    const launcher = engine === "firefox" ? firefox : engine === "webkit" ? webkit : chromium;
+    const launched = launcher.launch({ headless: this.options.headless });
+    this.browserPromises.set(engine, launched);
+    return launched;
   }
 }
 
@@ -102,6 +136,85 @@ class PlaywrightSession implements BrowserSession {
 
   async selectOption(locator: WorkflowLocator, value: string, timeoutMs?: number): Promise<void> {
     await this.locator(locator).selectOption(value, timeoutMs ? { timeout: timeoutMs } : {});
+  }
+
+  async hover(locator: WorkflowLocator, timeoutMs?: number): Promise<void> {
+    await this.locator(locator).hover(timeoutMs ? { timeout: timeoutMs } : {});
+  }
+
+  async press(
+    locator: WorkflowLocator | undefined,
+    key: string,
+    timeoutMs?: number,
+  ): Promise<void> {
+    if (locator) await this.locator(locator).press(key, timeoutMs ? { timeout: timeoutMs } : {});
+    else await this.page.keyboard.press(key);
+  }
+
+  async dragAndDrop(
+    source: WorkflowLocator,
+    target: WorkflowLocator,
+    timeoutMs?: number,
+  ): Promise<void> {
+    await this.locator(source).dragTo(
+      this.locator(target),
+      timeoutMs ? { timeout: timeoutMs } : {},
+    );
+  }
+
+  async scroll(
+    locator: WorkflowLocator | undefined,
+    deltaX: number,
+    deltaY: number,
+  ): Promise<void> {
+    if (locator)
+      await this.locator(locator).evaluate(
+        "(element, value) => element.scrollBy(value.x, value.y)",
+        { x: deltaX, y: deltaY },
+      );
+    else
+      await this.activeRoot.evaluate("(value) => globalThis.scrollBy(value.x, value.y)", {
+        x: deltaX,
+        y: deltaY,
+      });
+  }
+
+  async uploadFile(locator: WorkflowLocator, files: string[], timeoutMs?: number): Promise<void> {
+    await this.locator(locator).setInputFiles(files, timeoutMs ? { timeout: timeoutMs } : {});
+  }
+
+  async download(
+    locator: WorkflowLocator,
+    timeoutMs?: number,
+  ): Promise<{ filename: string; contentType: string; bytes: Uint8Array }> {
+    const [download] = await Promise.all([
+      this.page.waitForEvent("download", timeoutMs ? { timeout: timeoutMs } : {}),
+      this.locator(locator).click(timeoutMs ? { timeout: timeoutMs } : {}),
+    ]);
+    const stream = await download.createReadStream();
+    if (!stream) throw new Error("Downloaded file is unavailable");
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    return {
+      filename: download.suggestedFilename(),
+      contentType: "application/octet-stream",
+      bytes: Buffer.concat(chunks),
+    };
+  }
+
+  async waitForTimeout(durationMs: number): Promise<void> {
+    await this.page.waitForTimeout(durationMs);
+  }
+
+  async waitForLoadState(
+    state: "domcontentloaded" | "load" | "networkidle",
+    timeoutMs?: number,
+  ): Promise<void> {
+    await this.page.waitForLoadState(state, timeoutMs ? { timeout: timeoutMs } : {});
+  }
+
+  async waitForUrl(url: string, timeoutMs?: number): Promise<void> {
+    await this.page.waitForURL(url, timeoutMs ? { timeout: timeoutMs } : {});
   }
 
   async waitFor(

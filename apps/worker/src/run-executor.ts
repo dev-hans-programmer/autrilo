@@ -64,7 +64,10 @@ export class RunExecutor {
           "flits.worker.id": this.workerId,
         });
         try {
-          const session = await this.browsers.create();
+          const session = await this.browsers.create(
+            claimed.snapshot.manifest.execution?.browser ?? "chromium",
+            claimed.snapshot.manifest.execution?.authState ?? undefined,
+          );
           return await executeWorkflow({
             definition: claimed.snapshot.manifest.workflow.definition,
             baseUrl: claimed.snapshot.manifest.environment.baseUrl,
@@ -148,7 +151,7 @@ export class RunExecutor {
         ...scope,
         attemptId,
         artifactId: id,
-        extension: "png",
+        extension: artifact.kind === "screenshot" ? "png" : fileExtension(artifact.name),
         bytes: artifact.bytes,
       });
       records.push({
@@ -165,6 +168,11 @@ export class RunExecutor {
     }
     return records;
   }
+}
+
+function fileExtension(name: string): string {
+  const extension = name.includes(".") ? (name.toLowerCase().split(".").at(-1) ?? "bin") : "bin";
+  return /^[a-z0-9]{1,10}$/.test(extension) ? extension : "bin";
 }
 
 export class EnvironmentSecretProvider implements SecretProvider {

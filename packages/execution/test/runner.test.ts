@@ -21,6 +21,33 @@ class FakeSession implements BrowserSession {
   async selectOption(_locator: Locator, value: string) {
     this.calls.push(`select:${value}`);
   }
+  async hover(locator: Locator) {
+    this.calls.push(`hover:${JSON.stringify(locator)}`);
+  }
+  async press(_locator: Locator | undefined, key: string) {
+    this.calls.push(`press:${key}`);
+  }
+  async dragAndDrop(source: Locator, target: Locator) {
+    this.calls.push(`drag:${JSON.stringify(source)}:${JSON.stringify(target)}`);
+  }
+  async scroll(_locator: Locator | undefined, deltaX: number, deltaY: number) {
+    this.calls.push(`scroll:${deltaX}:${deltaY}`);
+  }
+  async uploadFile(_locator: Locator, files: string[]) {
+    this.calls.push(`upload:${files.join(",")}`);
+  }
+  async download() {
+    return { filename: "report.csv", contentType: "text/csv", bytes: new Uint8Array([1]) };
+  }
+  async waitForTimeout(durationMs: number) {
+    this.calls.push(`timeout:${durationMs}`);
+  }
+  async waitForLoadState(state: "domcontentloaded" | "load" | "networkidle") {
+    this.calls.push(`load:${state}`);
+  }
+  async waitForUrl(url: string) {
+    this.calls.push(`url:${url}`);
+  }
   async waitFor(_locator: Locator, state: string) {
     this.calls.push(`wait:${state}`);
   }
@@ -41,6 +68,54 @@ class FakeSession implements BrowserSession {
 const secrets = { resolve: async () => "secret-value" };
 
 describe("workflow execution engine", () => {
+  it("replays advanced recorder interactions and synchronization controls", async () => {
+    const session = new FakeSession();
+    const result = await executeWorkflow({
+      definition: {
+        schemaVersion: 1,
+        steps: [
+          { id: "hover", type: "hover", locator: { by: "text", value: "Menu" } },
+          { id: "press", type: "press", key: "Control+K" },
+          { id: "scroll", type: "scroll", deltaX: 0, deltaY: 500 },
+          { id: "wait", type: "waitForLoadState", state: "networkidle" },
+          { id: "url", type: "waitForUrl", url: "**/complete" },
+          {
+            id: "upload",
+            type: "uploadFile",
+            locator: { by: "label", value: "Attachment" },
+            files: ["{{data.filePath}}"],
+          },
+          {
+            id: "download",
+            type: "download",
+            locator: { by: "role", role: "button", name: "Export" },
+            saveAs: "downloadedFile",
+          },
+        ],
+      },
+      baseUrl: "https://example.com",
+      allowedOrigins: ["https://example.com"],
+      environment: {},
+      secretReferences: {},
+      data: { filePath: "/tmp/input.csv" },
+      session,
+      secretProvider: secrets,
+      screenshotMode: "off",
+    });
+
+    expect(result.status).toBe("succeeded");
+    expect(session.calls).toEqual([
+      'hover:{"by":"text","value":"Menu"}',
+      "press:Control+K",
+      "scroll:0:500",
+      "load:networkidle",
+      "url:**/complete",
+      "upload:/tmp/input.csv",
+    ]);
+    expect(result.outputs.downloadedFile).toBe("report.csv");
+    expect(result.artifacts[0]).toMatchObject({ kind: "download", name: "report.csv" });
+  });
+
   it("executes visibility and value assertions", async () => {
     const session = new FakeSession();
     const result = await executeWorkflow({

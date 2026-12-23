@@ -34,7 +34,17 @@ export function createRecordedTarget(
 }
 
 export function recordedStepDescription(
-  type: "click" | "fill" | "selectOption" | "assertText",
+  type:
+    | "click"
+    | "fill"
+    | "selectOption"
+    | "assertText"
+    | "hover"
+    | "press"
+    | "dragAndDrop"
+    | "scroll"
+    | "uploadFile"
+    | "download",
   snapshot: BrowserElementSnapshot,
 ): string {
   const name =
@@ -48,6 +58,12 @@ export function recordedStepDescription(
   if (type === "fill") return `Fill “${concise}”`;
   if (type === "selectOption") return `Select an option in “${concise}”`;
   if (type === "assertText") return `Assert text on “${concise}”`;
+  if (type === "hover") return `Hover “${concise}”`;
+  if (type === "press") return `Press a key on “${concise}”`;
+  if (type === "dragAndDrop") return `Drag “${concise}”`;
+  if (type === "scroll") return `Scroll “${concise}”`;
+  if (type === "uploadFile") return `Upload file to “${concise}”`;
+  if (type === "download") return `Download from “${concise}”`;
   return `Click “${concise}”`;
 }
 

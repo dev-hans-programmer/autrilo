@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 14 adds R6.4 live inspection and browser controls. Recorder Studio can navigate browser history, reload the page, highlight elements inside the streamed viewport, and preview the exact ranked semantic locator before an interaction becomes a workflow step.
+R7 completes the recorder workflow: imported and editable datasets, backend-persisted run configurations, Chromium/Firefox/WebKit execution, upload/download steps, tabs and frames, hover/keyboard/drag/scroll capture, open Shadow DOM locators, encrypted authentication-state reuse, explicit synchronization, and secret bindings.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev` to operate and inspect the browser directly inside the studio. See [the live-inspector architecture note](docs/architecture/phase-14-live-inspector.md), [the embedded-browser boundary](docs/architecture/phase-13-embedded-browser.md), and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev` to operate and inspect the browser directly inside the studio. See [the R7 architecture note](docs/architecture/r7-complete-recorder.md), [the embedded-browser boundary](docs/architecture/phase-13-embedded-browser.md), and [architecture decisions](docs/adr/).

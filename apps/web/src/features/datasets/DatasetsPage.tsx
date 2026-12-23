@@ -1,5 +1,5 @@
 import type { DatasetDefinition, JsonValue } from "@flits/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import { Icon } from "../../components/Icon.js";
 import { StatusBadge } from "../../components/StatusBadge.js";
@@ -20,6 +20,7 @@ export function DatasetsPage() {
   const [slug, setSlug] = useState("untitled-dataset");
   const [json, setJson] = useState(JSON.stringify(emptyDefinition, null, 2));
   const [tab, setTab] = useState<"table" | "json">("table");
+  const importRef = useRef<HTMLInputElement>(null);
   const selected = workspace.datasets.find((item) => item.id === selectedId);
   const parsed = useMemo(() => {
     try {
@@ -60,6 +61,35 @@ export function DatasetsPage() {
     }
   }
 
+  function setDefinition(definition: DatasetDefinition) {
+    setJson(JSON.stringify(definition, null, 2));
+  }
+
+  async function importDataset(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const content = await file.text();
+    const definition = file.name.toLowerCase().endsWith(".csv")
+      ? { schemaVersion: 1 as const, rows: parseCsv(content) }
+      : parseImportedJson(content);
+    setDefinition(definition);
+    if (creating || !selected) {
+      const base = file.name.replace(/\.(csv|json)$/i, "");
+      setName(base || "Imported dataset");
+      setSlug(slugify(base || "Imported dataset"));
+    }
+    setTab("table");
+  }
+
+  function updateCell(rowIndex: number, column: string, value: string) {
+    if (!parsed) return;
+    const rows = parsed.rows.map((row, index) =>
+      index === rowIndex ? { ...row, [column]: parseCellValue(value) } : row,
+    );
+    setDefinition({ ...parsed, rows });
+  }
+
   return (
     <>
       <PageHeader
@@ -71,6 +101,14 @@ export function DatasetsPage() {
             <Button icon="plus" onClick={createNew}>
               New dataset
             </Button>
+            <Button onClick={() => importRef.current?.click()}>Import CSV / JSON</Button>
+            <input
+              ref={importRef}
+              accept=".csv,.json,application/json,text/csv"
+              hidden
+              type="file"
+              onChange={importDataset}
+            />
             <Button
               disabled={!selected || Boolean(workspace.busy)}
               onClick={() => selected && workspace.publishDataset(selected)}
@@ -189,6 +227,20 @@ export function DatasetsPage() {
                     <span>
                       Variables use <code>{"{{data.column}}"}</code>
                     </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDefinition({
+                          ...parsed,
+                          rows: [
+                            ...parsed.rows,
+                            Object.fromEntries(columns.map((column) => [column, ""])),
+                          ],
+                        })
+                      }
+                    >
+                      + Row
+                    </button>
                   </div>
                   <div className="table-wrap">
                     <table>
@@ -203,10 +255,28 @@ export function DatasetsPage() {
                       <tbody>
                         {parsed.rows.map((row, index) => (
                           <tr key={index}>
-                            <td>{index + 1}</td>
+                            <td>
+                              {index + 1}
+                              <button
+                                aria-label={`Delete row ${index + 1}`}
+                                className="dataset-row-delete"
+                                type="button"
+                                onClick={() =>
+                                  setDefinition({
+                                    ...parsed,
+                                    rows: parsed.rows.filter((_, rowIndex) => rowIndex !== index),
+                                  })
+                                }
+                              >
+                                ×
+                              </button>
+                            </td>
                             {columns.map((column) => (
                               <td key={column}>
-                                <Cell value={row[column]} />
+                                <Cell
+                                  value={row[column]}
+                                  onChange={(value) => updateCell(index, column, value)}
+                                />
                               </td>
                             ))}
                           </tr>
@@ -237,8 +307,81 @@ export function DatasetsPage() {
   );
 }
 
-function Cell({ value }: { value: JsonValue | undefined }) {
-  if (value === undefined) return <span className="null-value">—</span>;
-  if (typeof value === "object") return <code>{JSON.stringify(value)}</code>;
-  return <>{String(value)}</>;
+function Cell({
+  value,
+  onChange,
+}: {
+  value: JsonValue | undefined;
+  onChange: (value: string) => void;
+}) {
+  const display =
+    value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  return (
+    <input
+      aria-label="Dataset cell"
+      value={display}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+function parseImportedJson(content: string): DatasetDefinition {
+  const parsed = JSON.parse(content) as unknown;
+  if (Array.isArray(parsed)) return { schemaVersion: 1, rows: parsed as DatasetDefinition["rows"] };
+  return parsed as DatasetDefinition;
+}
+
+function parseCellValue(value: string): JsonValue {
+  const trimmed = value.trim();
+  if (trimmed === "") return "";
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (trimmed === "null") return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      return JSON.parse(trimmed) as JsonValue;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+function parseCsv(content: string): DatasetDefinition["rows"] {
+  const records: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index]!;
+    if (character === '"') {
+      if (quoted && content[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else quoted = !quoted;
+    } else if (character === "," && !quoted) {
+      row.push(field);
+      field = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && content[index + 1] === "\n") index += 1;
+      row.push(field);
+      field = "";
+      if (row.some((cell) => cell.length > 0)) records.push(row);
+      row = [];
+    } else field += character;
+  }
+  row.push(field);
+  if (row.some((cell) => cell.length > 0)) records.push(row);
+  const headers = records.shift()?.map((header) => header.trim()) ?? [];
+  if (!headers.length || headers.some((header) => !header))
+    throw new Error("CSV requires a non-empty header row");
+  return records.map((cells) =>
+    Object.fromEntries(
+      headers.map((header, index) => [header, parseCellValue(cells[index] ?? "")]),
+    ),
+  );
 }

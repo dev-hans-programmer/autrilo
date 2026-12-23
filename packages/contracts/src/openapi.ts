@@ -40,6 +40,9 @@ import {
   runExecutionDetailsSchema,
   runListResponseSchema,
   runManifestSchema,
+  runConfigurationListResponseSchema,
+  runConfigurationSchema,
+  saveRunConfigurationRequestSchema,
   runSchema,
   runSnapshotSchema,
   triggerRunRequestSchema,
@@ -59,6 +62,7 @@ import {
 } from "./recorder.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
+const authStateResponseSchema = z.object({ authState: z.string() });
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const jsonContent = (name: string) => ({
   "application/json": { schema: reference(name) },
@@ -265,6 +269,18 @@ export const openApiDocument = {
       {
         post: recorderCommandOperation("startRecorderAssertionPicker"),
         delete: recorderCommandOperation("cancelRecorderAssertionPicker"),
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/auth-state":
+      {
+        post: {
+          operationId: "captureRecorderAuthState",
+          tags: ["Recorder"],
+          parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+          responses: {
+            "201": response("Encrypted authentication state", "AuthStateResponse"),
+            default: response("Error", "ApiError"),
+          },
+        },
       },
     "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/workflows": {
       get: {
@@ -507,6 +523,31 @@ export const openApiDocument = {
         },
       },
     },
+    "/organizations/{organizationId}/projects/{projectId}/run-configurations": {
+      get: {
+        operationId: "listRunConfigurations",
+        tags: ["Runs"],
+        parameters: [
+          organizationId,
+          projectId,
+          queryParameter("applicationId", { type: "string", format: "uuid" }),
+        ],
+        responses: {
+          "200": response("Saved run configurations", "RunConfigurationListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+      post: {
+        operationId: "saveRunConfiguration",
+        tags: ["Runs"],
+        parameters: [actorHeader, organizationId, projectId],
+        requestBody: requestBody("SaveRunConfigurationRequest"),
+        responses: {
+          "201": response("Saved run configuration", "RunConfiguration"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
     "/organizations/{organizationId}/projects/{projectId}/runs/{runId}": {
       get: {
         operationId: "getRun",
@@ -537,8 +578,10 @@ export const openApiDocument = {
           parameters: [organizationId, projectId, runId, artifactId],
           responses: {
             "200": {
-              description: "Immutable screenshot content",
-              content: { "image/png": { schema: { type: "string", format: "binary" } } },
+              description: "Immutable screenshot or downloaded-file content",
+              content: {
+                "application/octet-stream": { schema: { type: "string", format: "binary" } },
+              },
             },
             default: response("Error", "ApiError"),
           },
@@ -583,6 +626,10 @@ export const openApiDocument = {
       RunCreation: schema(runCreationSchema),
       RunListResponse: schema(runListResponseSchema),
       RunExecutionDetails: schema(runExecutionDetailsSchema),
+      SaveRunConfigurationRequest: schema(saveRunConfigurationRequestSchema),
+      RunConfiguration: schema(runConfigurationSchema),
+      RunConfigurationListResponse: schema(runConfigurationListResponseSchema),
+      AuthStateResponse: schema(authStateResponseSchema),
       CreateRecorderSessionRequest: schema(createRecorderSessionRequestSchema),
       NavigateRecorderSessionRequest: schema(navigateRecorderSessionRequestSchema),
       RecorderSession: schema(recorderSessionSchema),

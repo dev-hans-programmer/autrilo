@@ -22,6 +22,7 @@ import type {
   RunArtifact,
   RunAttempt,
   RunCreation,
+  RunConfiguration,
   RunDispatch,
   RunExecutionDetails,
   RunScope,
@@ -49,6 +50,7 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
   readonly datasets = new Map<string, Dataset>();
   readonly datasetVersions = new Map<string, DatasetVersion>();
   readonly runs = new Map<string, Run>();
+  readonly runConfigurations = new Map<string, RunConfiguration>();
   readonly runSnapshots = new Map<string, RunSnapshot>();
   readonly runOutbox = new Map<string, InMemoryOutboxEvent>();
   readonly runAttempts = new Map<string, RunAttempt>();
@@ -478,6 +480,31 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
     });
     this.auditEvents.push(record.auditEvent);
     return { run: record.run, snapshot: record.snapshot, created: true };
+  }
+
+  async saveRunConfiguration(configuration: RunConfiguration): Promise<RunConfiguration> {
+    const existing = [...this.runConfigurations.values()].find(
+      (item) =>
+        item.applicationId === configuration.applicationId && item.name === configuration.name,
+    );
+    const saved = existing
+      ? { ...configuration, id: existing.id, createdAt: existing.createdAt }
+      : configuration;
+    this.runConfigurations.set(saved.id, saved);
+    return saved;
+  }
+
+  async listRunConfigurations(
+    scope: RunScope & { applicationId: string },
+  ): Promise<RunConfiguration[]> {
+    return [...this.runConfigurations.values()]
+      .filter(
+        (item) =>
+          item.organizationId === scope.organizationId &&
+          item.projectId === scope.projectId &&
+          item.applicationId === scope.applicationId,
+      )
+      .sort((left, right) => left.name.localeCompare(right.name));
   }
 
   async getRun(scope: RunScope & { runId: string }): Promise<RunCreation | null> {

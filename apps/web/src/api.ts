@@ -24,6 +24,8 @@ import type {
   RecorderSessionListResponse,
   RecorderWorkflowPreview,
   RunCreation,
+  RunConfiguration,
+  SaveRunConfigurationRequest,
   RunExecutionDetails,
   RunListResponse,
   TriggerRunRequest,
@@ -292,6 +294,21 @@ export const api = {
 
   listRuns: (organizationId: string, projectId: string) =>
     request<RunListResponse>(`${projectPath(organizationId, projectId)}/runs?limit=100`),
+  listRunConfigurations: (organizationId: string, projectId: string, applicationId: string) =>
+    request<{ items: RunConfiguration[] }>(
+      `${projectPath(organizationId, projectId)}/run-configurations?applicationId=${encodeURIComponent(applicationId)}`,
+    ),
+  saveRunConfiguration: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    body: SaveRunConfigurationRequest,
+  ) =>
+    request<RunConfiguration>(`${projectPath(organizationId, projectId)}/run-configurations`, {
+      method: "POST",
+      actorId,
+      body,
+    }),
   triggerRun: (
     actorId: string,
     organizationId: string,
@@ -397,6 +414,17 @@ export const api = {
   ) =>
     request<RecorderSession>(
       `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/${command}`,
+      { method: "POST", actorId },
+    ),
+  captureRecorderAuthState: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+  ) =>
+    request<{ authState: string }>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/auth-state`,
       { method: "POST", actorId },
     ),
   navigateRecorderSession: (

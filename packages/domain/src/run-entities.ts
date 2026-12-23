@@ -43,6 +43,10 @@ export interface RunManifest {
     variables: Record<string, string>;
     secretReferences: Record<string, string>;
   };
+  execution: {
+    browser: "chromium" | "firefox" | "webkit";
+    authState: string | null;
+  };
   workflow: {
     id: string;
     version: number;
@@ -133,7 +137,7 @@ export interface RunArtifact {
   projectId: string;
   stepId: string | null;
   name: string;
-  kind: "screenshot";
+  kind: "screenshot" | "download";
   contentType: string;
   storageKey: string;
   byteSize: number;
@@ -150,4 +154,20 @@ export interface RunExecutionDetails {
   runId: string;
   status: RunStatus;
   attempts: RunAttemptDetails[];
+}
+
+export interface RunConfiguration {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  name: string;
+  environmentId: string;
+  workflowId: string;
+  datasetId: string | null;
+  browser: "chromium" | "firefox" | "webkit";
+  authState: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }

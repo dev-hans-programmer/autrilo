@@ -595,6 +595,9 @@ class FakeBrowser implements RecorderBrowser {
   async dispatchInput(input: RecorderLiveInput) {
     this.inputs.push(input);
   }
+  async storageState() {
+    return JSON.stringify({ cookies: [], origins: [] });
+  }
 
   async close() {
     if (this.closed) return;
@@ -631,6 +634,7 @@ function createService(
     defaultTimeoutMs: number;
     sessionTtlMs: number;
     maxSessions: number;
+    authStateEncryptionKey: string;
   }> = {},
   store?: RecorderStateStore,
 ) {
@@ -639,6 +643,7 @@ function createService(
       defaultTimeoutMs: 5_000,
       sessionTtlMs: 60_000,
       maxSessions: 2,
+      authStateEncryptionKey: "test-auth-state-encryption-key-000000",
       ...overrides,
     },
     factory,

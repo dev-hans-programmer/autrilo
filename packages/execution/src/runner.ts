@@ -13,6 +13,21 @@ export interface BrowserSession {
   click(locator: Locator, timeoutMs?: number): Promise<void>;
   fill(locator: Locator, value: string, timeoutMs?: number): Promise<void>;
   selectOption(locator: Locator, value: string, timeoutMs?: number): Promise<void>;
+  hover(locator: Locator, timeoutMs?: number): Promise<void>;
+  press(locator: Locator | undefined, key: string, timeoutMs?: number): Promise<void>;
+  dragAndDrop(source: Locator, target: Locator, timeoutMs?: number): Promise<void>;
+  scroll(locator: Locator | undefined, deltaX: number, deltaY: number): Promise<void>;
+  uploadFile(locator: Locator, files: string[], timeoutMs?: number): Promise<void>;
+  download(
+    locator: Locator,
+    timeoutMs?: number,
+  ): Promise<{ filename: string; contentType: string; bytes: Uint8Array }>;
+  waitForTimeout(durationMs: number): Promise<void>;
+  waitForLoadState(
+    state: "domcontentloaded" | "load" | "networkidle",
+    timeoutMs?: number,
+  ): Promise<void>;
+  waitForUrl(url: string, timeoutMs?: number): Promise<void>;
   waitFor(
     locator: Locator,
     state: "attached" | "detached" | "visible" | "hidden",
@@ -31,8 +46,8 @@ export interface SecretProvider {
 export interface ExecutionArtifactPayload {
   stepId: string;
   name: string;
-  kind: "screenshot";
-  contentType: "image/png";
+  kind: "screenshot" | "download";
+  contentType: string;
   bytes: Uint8Array;
 }
 
@@ -207,6 +222,61 @@ async function executeStep(
         await resolveTemplate(step.value, context),
         step.timeoutMs,
       );
+      return null;
+    case "hover":
+      await input.session.hover(await resolveLocator(step.locator, context), step.timeoutMs);
+      return null;
+    case "press":
+      await input.session.press(
+        step.locator ? await resolveLocator(step.locator, context) : undefined,
+        await resolveTemplate(step.key, context),
+        step.timeoutMs,
+      );
+      return null;
+    case "dragAndDrop":
+      await input.session.dragAndDrop(
+        await resolveLocator(step.source, context),
+        await resolveLocator(step.target, context),
+        step.timeoutMs,
+      );
+      return null;
+    case "scroll":
+      await input.session.scroll(
+        step.locator ? await resolveLocator(step.locator, context) : undefined,
+        step.deltaX,
+        step.deltaY,
+      );
+      return null;
+    case "uploadFile":
+      await input.session.uploadFile(
+        await resolveLocator(step.locator, context),
+        await Promise.all(step.files.map((file) => resolveTemplate(file, context))),
+        step.timeoutMs,
+      );
+      return null;
+    case "download": {
+      const downloaded = await input.session.download(
+        await resolveLocator(step.locator, context),
+        step.timeoutMs,
+      );
+      artifacts.push({
+        stepId: step.id,
+        name: downloaded.filename.slice(0, 120),
+        kind: "download",
+        contentType: downloaded.contentType,
+        bytes: downloaded.bytes,
+      });
+      outputs[step.saveAs] = downloaded.filename;
+      return downloaded.filename;
+    }
+    case "waitForTimeout":
+      await input.session.waitForTimeout(step.durationMs);
+      return null;
+    case "waitForLoadState":
+      await input.session.waitForLoadState(step.state, step.timeoutMs);
+      return null;
+    case "waitForUrl":
+      await input.session.waitForUrl(await resolveTemplate(step.url, context), step.timeoutMs);
       return null;
     case "waitFor":
       await input.session.waitFor(

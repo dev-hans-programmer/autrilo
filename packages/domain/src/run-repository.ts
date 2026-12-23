@@ -8,6 +8,7 @@ import type {
   RunExecutionDetails,
   RunSnapshot,
   RunStepResult,
+  RunConfiguration,
 } from "./run-entities.js";
 
 export interface RunScope {
@@ -23,6 +24,8 @@ export interface CreateRunRecord {
 }
 
 export interface RunRepository {
+  saveRunConfiguration(configuration: RunConfiguration): Promise<RunConfiguration>;
+  listRunConfigurations(scope: RunScope & { applicationId: string }): Promise<RunConfiguration[]>;
   createRun(record: CreateRunRecord): Promise<RunCreation>;
   getRun(scope: RunScope & { runId: string }): Promise<RunCreation | null>;
   listRuns(

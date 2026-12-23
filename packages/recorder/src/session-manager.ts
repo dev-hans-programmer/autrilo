@@ -25,6 +25,7 @@ import type {
 import { compileRecordedSteps } from "./compiler.js";
 import { createRecordedTarget, recordedStepDescription } from "./locator-engine.js";
 import { isRecorderUrlAllowed, normalizeRecorderOrigin, safeRecorderOrigin } from "./policy.js";
+import { sealAuthState } from "./auth-state.js";
 import type { RecorderStateStore } from "./state-store.js";
 
 export interface RecorderScope {
@@ -70,6 +71,7 @@ export interface RecorderSessionManager {
     sessionId: string,
     input: RecorderLiveInput,
   ): Promise<RecorderSession | null>;
+  captureAuthState(scope: RecorderScope, sessionId: string): Promise<string | null>;
   events(sessionId: string): RecorderEvent[];
   steps(sessionId: string): RecordedStep[];
   updateSteps(
@@ -125,6 +127,7 @@ export interface RecorderSessionOptions {
   defaultTimeoutMs: number;
   sessionTtlMs: number;
   maxSessions: number;
+  authStateEncryptionKey: string;
   observe?: ((observation: RecorderObservation) => void) | undefined;
   onPersistenceError?: ((error: unknown, sessionId: string) => void) | undefined;
 }
@@ -411,6 +414,20 @@ export class RecorderSessionService implements RecorderSessionManager {
     return managed.value;
   }
 
+  async captureAuthState(scope: RecorderScope, sessionId: string): Promise<string | null> {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    if (!isActive(managed.value.status) || !managed.browser) {
+      throw new RecorderSessionError("INVALID_STATE", "The recorder browser is not active");
+    }
+    const token = sealAuthState(
+      await managed.browser.storageState(),
+      this.options.authStateEncryptionKey,
+    );
+    this.publish(managed, "auth.state.captured");
+    return token;
+  }
+
   events(sessionId: string): RecorderEvent[] {
     return [...(this.sessions.get(sessionId)?.events ?? [])];
   }
@@ -660,8 +677,16 @@ export class RecorderSessionService implements RecorderSessionManager {
       type: action.type,
       description: recordedStepDescription(action.type, action.target),
       url: action.frame.url,
-      value: action.sensitive ? "{{secret.password}}" : action.value,
+      value:
+        action.type === "uploadFile"
+          ? JSON.stringify(["{{data.filePath}}"])
+          : action.sensitive
+            ? "{{secret.password}}"
+            : action.value,
       target: createRecordedTarget(action.target, action.sensitive),
+      ...(action.secondaryTarget
+        ? { secondaryTarget: createRecordedTarget(action.secondaryTarget, false) }
+        : {}),
       assertion:
         action.type === "assertText"
           ? { kind: "text", expected: action.value ?? "Expected text", match: "contains" }
@@ -670,8 +695,21 @@ export class RecorderSessionService implements RecorderSessionManager {
       recordedAt: action.timestamp,
     };
     if (
-      action.type === "fill" &&
-      previous?.type === "fill" &&
+      (action.type === "fill" || action.type === "scroll") &&
+      previous?.type === action.type &&
+      previous.target &&
+      sameActionTarget(previous, action)
+    ) {
+      this.replaceStep(managed, managed.steps.length - 1, {
+        ...step,
+        id: previous.id,
+        sequence: previous.sequence,
+      });
+      return;
+    }
+    if (
+      action.type === "download" &&
+      previous?.type === "click" &&
       previous.target &&
       sameActionTarget(previous, action)
     ) {

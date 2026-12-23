@@ -394,14 +394,106 @@ function StepInspector({
         {stepHasLocator(step) && (
           <LocatorEditor
             locator={step.locator}
-            onChange={(locator) => onChange({ ...step, locator })}
+            onChange={(locator) => onChange({ ...step, locator } as WorkflowStep)}
           />
         )}
+        {step.type === "dragAndDrop" && (
+          <>
+            <LocatorEditor
+              locator={step.source}
+              onChange={(source) => onChange({ ...step, source })}
+            />
+            <LocatorEditor
+              locator={step.target}
+              onChange={(target) => onChange({ ...step, target })}
+            />
+          </>
+        )}
         {(step.type === "fill" || step.type === "selectOption") && (
-          <Field label="Value" hint="Use {{data.field}} for dataset values">
+          <Field
+            label="Value"
+            hint="Use {{data.field}}, {{env.name}} or {{secret.password}} bindings"
+          >
             <input
               value={step.value}
               onChange={(event) => onChange({ ...step, value: event.target.value })}
+            />
+          </Field>
+        )}
+        {step.type === "press" && (
+          <Field label="Key or shortcut" hint="Examples: Enter, Control+A, Meta+Shift+P">
+            <input
+              value={step.key}
+              onChange={(event) => onChange({ ...step, key: event.target.value })}
+            />
+          </Field>
+        )}
+        {step.type === "scroll" && (
+          <>
+            <Field label="Horizontal pixels">
+              <input
+                type="number"
+                value={step.deltaX}
+                onChange={(event) => onChange({ ...step, deltaX: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Vertical pixels">
+              <input
+                type="number"
+                value={step.deltaY}
+                onChange={(event) => onChange({ ...step, deltaY: Number(event.target.value) })}
+              />
+            </Field>
+          </>
+        )}
+        {step.type === "uploadFile" && (
+          <Field label="Files" hint="One path or {{data.filePath}} binding per line">
+            <textarea
+              value={step.files.join("\n")}
+              onChange={(event) =>
+                onChange({ ...step, files: event.target.value.split("\n").filter(Boolean) })
+              }
+            />
+          </Field>
+        )}
+        {step.type === "download" && (
+          <Field label="Save filename as output">
+            <input
+              value={step.saveAs}
+              onChange={(event) => onChange({ ...step, saveAs: event.target.value })}
+            />
+          </Field>
+        )}
+        {step.type === "waitForTimeout" && (
+          <Field label="Duration (ms)">
+            <input
+              min={1}
+              max={120000}
+              type="number"
+              value={step.durationMs}
+              onChange={(event) => onChange({ ...step, durationMs: Number(event.target.value) })}
+            />
+          </Field>
+        )}
+        {step.type === "waitForLoadState" && (
+          <Field label="Page state">
+            <select
+              value={step.state}
+              onChange={(event) =>
+                onChange({ ...step, state: event.target.value as typeof step.state })
+              }
+            >
+              <option value="domcontentloaded">DOM content loaded</option>
+              <option value="load">Page loaded</option>
+              <option value="networkidle">Network idle</option>
+            </select>
+          </Field>
+        )}
+        {step.type === "waitForUrl" && (
+          <Field label="URL or glob">
+            <input
+              value={step.url}
+              onChange={(event) => onChange({ ...step, url: event.target.value })}
             />
           </Field>
         )}
@@ -505,7 +597,7 @@ function StepInspector({
             </label>
           </>
         )}
-        {step.type !== "screenshot" && (
+        {"timeoutMs" in step && (
           <Field label="Timeout (ms)" hint="100–120,000 milliseconds">
             <input
               min={100}
@@ -595,6 +687,15 @@ function StepIcon({ type }: { type: WorkflowStep["type"] }) {
     assertValue: "=",
     extractText: "{}",
     screenshot: "▣",
+    hover: "⌁",
+    press: "⌨",
+    dragAndDrop: "⇄",
+    scroll: "↕",
+    uploadFile: "⇧",
+    download: "⇩",
+    waitForTimeout: "◷",
+    waitForLoadState: "◉",
+    waitForUrl: "↗",
   };
   return <>{icons[type]}</>;
 }
@@ -610,4 +711,13 @@ const stepDescription: Record<WorkflowStep["type"], string> = {
   assertValue: "Validate the current value of a form control",
   extractText: "Store text as an output",
   screenshot: "Capture visual evidence",
+  hover: "Move the pointer over an element",
+  press: "Send a key or keyboard shortcut",
+  dragAndDrop: "Drag one element onto another",
+  scroll: "Scroll the page or an element",
+  uploadFile: "Set one or more files on an upload input",
+  download: "Click and retain a downloaded file as evidence",
+  waitForTimeout: "Pause for an explicit duration",
+  waitForLoadState: "Synchronize with page loading",
+  waitForUrl: "Wait until the current URL matches",
 };

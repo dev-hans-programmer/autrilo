@@ -11,6 +11,15 @@ export const stepTypes: WorkflowStep["type"][] = [
   "assertValue",
   "extractText",
   "screenshot",
+  "hover",
+  "press",
+  "dragAndDrop",
+  "scroll",
+  "uploadFile",
+  "download",
+  "waitForTimeout",
+  "waitForLoadState",
+  "waitForUrl",
 ];
 
 export const locatorTypes: Locator["by"][] = [
@@ -33,6 +42,15 @@ export const stepLabels: Record<WorkflowStep["type"], string> = {
   assertValue: "Assert input value",
   extractText: "Extract text",
   screenshot: "Screenshot",
+  hover: "Hover",
+  press: "Keyboard shortcut",
+  dragAndDrop: "Drag and drop",
+  scroll: "Scroll",
+  uploadFile: "Upload file",
+  download: "Download file",
+  waitForTimeout: "Wait for time",
+  waitForLoadState: "Wait for page",
+  waitForUrl: "Wait for URL",
 };
 
 export function createStep(type: WorkflowStep["type"], index: number): WorkflowStep {
@@ -59,6 +77,24 @@ export function createStep(type: WorkflowStep["type"], index: number): WorkflowS
       return { id, type, locator, saveAs: "extractedText", timeoutMs: 30_000 };
     case "screenshot":
       return { id, type, name: "evidence", fullPage: false };
+    case "hover":
+      return { id, type, locator, timeoutMs: 30_000 };
+    case "press":
+      return { id, type, locator, key: "Enter", timeoutMs: 30_000 };
+    case "dragAndDrop":
+      return { id, type, source: locator, target: locator, timeoutMs: 30_000 };
+    case "scroll":
+      return { id, type, deltaX: 0, deltaY: 600 };
+    case "uploadFile":
+      return { id, type, locator, files: ["{{data.filePath}}"], timeoutMs: 30_000 };
+    case "download":
+      return { id, type, locator, saveAs: "downloadedFile", timeoutMs: 30_000 };
+    case "waitForTimeout":
+      return { id, type, durationMs: 1_000 };
+    case "waitForLoadState":
+      return { id, type, state: "domcontentloaded", timeoutMs: 30_000 };
+    case "waitForUrl":
+      return { id, type, url: "**/complete", timeoutMs: 30_000 };
   }
 }
 
@@ -116,6 +152,24 @@ export function stepSummary(step: WorkflowStep) {
       return `${locatorSummary(step.locator)} → ${step.saveAs}`;
     case "screenshot":
       return `${step.name}${step.fullPage ? " · full page" : ""}`;
+    case "hover":
+      return locatorSummary(step.locator);
+    case "press":
+      return `${step.locator ? `${locatorSummary(step.locator)} · ` : ""}${step.key}`;
+    case "dragAndDrop":
+      return `${locatorSummary(step.source)} → ${locatorSummary(step.target)}`;
+    case "scroll":
+      return `${step.deltaX}, ${step.deltaY}px`;
+    case "uploadFile":
+      return `${locatorSummary(step.locator)} ← ${step.files.join(", ")}`;
+    case "download":
+      return `${locatorSummary(step.locator)} → ${step.saveAs}`;
+    case "waitForTimeout":
+      return `${step.durationMs}ms`;
+    case "waitForLoadState":
+      return step.state;
+    case "waitForUrl":
+      return step.url;
   }
 }
 
@@ -124,10 +178,8 @@ export function locatorSummary(locator: Locator) {
   return locator.value || `Configure ${locator.by} locator`;
 }
 
-export function stepHasLocator(
-  step: WorkflowStep,
-): step is Exclude<WorkflowStep, { type: "goto" | "screenshot" }> {
-  return "locator" in step;
+export function stepHasLocator(step: WorkflowStep): step is WorkflowStep & { locator: Locator } {
+  return "locator" in step && Boolean(step.locator);
 }
 
 function uniqueStepId(base: string, definition: WorkflowDefinition) {

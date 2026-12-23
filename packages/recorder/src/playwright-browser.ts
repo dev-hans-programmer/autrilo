@@ -52,6 +52,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
   private readonly closeListeners = new Set<() => void>();
   private readonly liveListeners = new Set<(frame: BrowserLiveFrame) => void>();
   private readonly elementListeners = new Set<(element: BrowserElementHoverSnapshot) => void>();
+  private readonly lastActionByPage = new WeakMap<Page, BrowserActionSnapshot>();
   private cdpSession: CDPSession | undefined;
   private cdpPage: Page | undefined;
   private frameSequence = 0;
@@ -80,6 +81,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
           source.frame === source.page.mainFrame(),
         ),
       };
+      recorder.lastActionByPage.set(source.page, action);
       for (const listener of recorder.actionListeners) listener(action);
       if (action.type === "assertText") void recorder.cancelAssertionPicker();
     });
@@ -191,6 +193,10 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     });
   }
 
+  async storageState(): Promise<string> {
+    return JSON.stringify(await this.context.storageState());
+  }
+
   async close(): Promise<void> {
     await this.stopScreencast();
     await this.context.close();
@@ -248,6 +254,18 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     this.activePage = page;
     page.setDefaultTimeout(defaultTimeoutMs);
     page.setDefaultNavigationTimeout(defaultTimeoutMs);
+    page.on("download", () => {
+      const previous = this.lastActionByPage.get(page);
+      if (!previous) return;
+      const action: BrowserActionSnapshot = {
+        ...previous,
+        type: "download",
+        value: null,
+        sensitive: false,
+        timestamp: new Date().toISOString(),
+      };
+      for (const listener of this.actionListeners) listener(action);
+    });
     if (this.liveListeners.size > 0) void this.restartScreencast();
     page.on("framenavigated", (frame) => {
       if (this.liveInspectorActive) {
@@ -368,6 +386,7 @@ interface BrowserActionPayload {
   value: string | null;
   sensitive: boolean;
   target: BrowserElementSnapshot;
+  secondaryTarget?: BrowserElementSnapshot | undefined;
   timestamp: string;
 }
 
@@ -378,12 +397,19 @@ function isActionPayload(value: unknown): value is BrowserActionPayload {
     (action.type === "click" ||
       action.type === "fill" ||
       action.type === "selectOption" ||
-      action.type === "assertText") &&
+      action.type === "assertText" ||
+      action.type === "hover" ||
+      action.type === "press" ||
+      action.type === "dragAndDrop" ||
+      action.type === "scroll" ||
+      action.type === "uploadFile" ||
+      action.type === "download") &&
     (action.value === null ||
       (typeof action.value === "string" && action.value.length <= 10_000)) &&
     typeof action.sensitive === "boolean" &&
     typeof action.timestamp === "string" &&
-    isElementPayload(action.target)
+    isElementPayload(action.target) &&
+    (action.secondaryTarget === undefined || isElementPayload(action.secondaryTarget))
   );
 }
 
@@ -409,6 +435,9 @@ function installRecorderBridge(bindingName: string, hoverBindingName: string) {
   let pickerOverlay: HTMLDivElement | null = null;
   let lastInspectedElement: Element | null = null;
   let inspectionTimer = 0;
+  let hoverTimer = 0;
+  let scrollTimer = 0;
+  let dragStart: { element: Element; x: number; y: number } | null = null;
 
   const updateInspectionMode = () => {
     document.documentElement.style.cursor = assertionPickerActive
@@ -536,7 +565,16 @@ function installRecorderBridge(bindingName: string, hoverBindingName: string) {
         : [];
       const index = siblings.indexOf(current) + 1;
       parts.unshift(`${tag}${siblings.length > 1 ? `:nth-of-type(${index})` : ""}`);
-      current = current.parentElement;
+      if (current.parentElement) {
+        current = current.parentElement;
+      } else {
+        const root = current.getRootNode();
+        if (root instanceof ShadowRoot) {
+          const inner = parts.join(" > ");
+          return `${cssPathFor(root.host)} ${inner}`;
+        }
+        current = null;
+      }
     }
     return parts.join(" > ");
   };
@@ -701,6 +739,107 @@ function installRecorderBridge(bindingName: string, hoverBindingName: string) {
   );
 
   document.addEventListener(
+    "pointerover",
+    (event) => {
+      if (!event.isTrusted || assertionPickerActive || liveInspectorActive) return;
+      const element = elementFrom(event);
+      if (!element) return;
+      if (hoverTimer) window.clearTimeout(hoverTimer);
+      hoverTimer = window.setTimeout(
+        () =>
+          emit({
+            type: "hover",
+            value: null,
+            sensitive: false,
+            target: snapshot(element),
+            timestamp: new Date().toISOString(),
+          }),
+        700,
+      );
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (hoverTimer) window.clearTimeout(hoverTimer);
+      const element = elementFrom(event);
+      if (event.isTrusted && element) dragStart = { element, x: event.clientX, y: event.clientY };
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "pointerup",
+    (event) => {
+      const start = dragStart;
+      dragStart = null;
+      const target = elementFrom(event);
+      if (!event.isTrusted || !start || !target) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;
+      emit({
+        type: "dragAndDrop",
+        value: null,
+        sensitive: false,
+        target: snapshot(start.element),
+        secondaryTarget: snapshot(target),
+        timestamp: new Date().toISOString(),
+      });
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        !event.isTrusted ||
+        (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey)
+      )
+        return;
+      const element = elementFrom(event) ?? document.body;
+      const key = [
+        event.ctrlKey ? "Control" : "",
+        event.metaKey ? "Meta" : "",
+        event.altKey ? "Alt" : "",
+        event.shiftKey ? "Shift" : "",
+        event.key,
+      ]
+        .filter(Boolean)
+        .join("+");
+      emit({
+        type: "press",
+        value: key,
+        sensitive: false,
+        target: snapshot(element),
+        timestamp: new Date().toISOString(),
+      });
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      if (!event.isTrusted) return;
+      const element = elementFrom(event) ?? document.scrollingElement ?? document.documentElement;
+      if (scrollTimer) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        const target = element as HTMLElement;
+        emit({
+          type: "scroll",
+          value: JSON.stringify({ deltaX: target.scrollLeft, deltaY: target.scrollTop }),
+          sensitive: false,
+          target: snapshot(element),
+          timestamp: new Date().toISOString(),
+        });
+      }, 300);
+    },
+    true,
+  );
+
+  document.addEventListener(
     "click",
     (event) => {
       if (!event.isTrusted) return;
@@ -765,6 +904,14 @@ function installRecorderBridge(bindingName: string, hoverBindingName: string) {
         emit({
           type: "selectOption",
           value: element.value.slice(0, 10_000),
+          sensitive: false,
+          target: snapshot(element),
+          timestamp: new Date().toISOString(),
+        });
+      } else if (element instanceof HTMLInputElement && element.type === "file") {
+        emit({
+          type: "uploadFile",
+          value: JSON.stringify(Array.from(element.files ?? []).map((file) => file.name)),
           sensitive: false,
           target: snapshot(element),
           timestamp: new Date().toISOString(),

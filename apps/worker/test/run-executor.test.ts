@@ -29,6 +29,17 @@ class FakeBrowserSession implements BrowserSession {
   async click() {}
   async fill() {}
   async selectOption() {}
+  async hover() {}
+  async press() {}
+  async dragAndDrop() {}
+  async scroll() {}
+  async uploadFile() {}
+  async download() {
+    return { filename: "report.csv", contentType: "text/csv", bytes: new Uint8Array([1]) };
+  }
+  async waitForTimeout() {}
+  async waitForLoadState() {}
+  async waitForUrl() {}
   async waitFor() {}
   async textContent(locator: Locator) {
     return locator.by === "text" ? locator.value : "result";
@@ -176,6 +187,7 @@ function buildSnapshot(scope: {
         variables: {},
         secretReferences: {},
       },
+      execution: { browser: "chromium", authState: null },
       workflow: {
         id: randomUUID(),
         version: 1,

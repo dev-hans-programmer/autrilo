@@ -1,4 +1,4 @@
-import type { Run, RunExecutionDetails } from "@flits/contracts";
+import type { BrowserEngine, Run, RunConfiguration, RunExecutionDetails } from "@flits/contracts";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { api } from "../../api.js";
@@ -18,7 +18,15 @@ export function RunsPage() {
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
-  const [form, setForm] = useState({ environmentId: "", workflowId: "", datasetId: "" });
+  const [form, setForm] = useState({
+    environmentId: "",
+    workflowId: "",
+    datasetId: "",
+    browser: "chromium" as BrowserEngine,
+    authState: undefined as string | undefined,
+  });
+  const [configurationName, setConfigurationName] = useState("Default run");
+  const [configurations, setConfigurations] = useState<RunConfiguration[]>([]);
   const selected = workspace.runs.find((run) => run.id === selectedId);
 
   useEffect(() => {
@@ -58,6 +66,7 @@ export function RunsPage() {
 
   useEffect(() => {
     setForm((current) => ({
+      ...current,
       environmentId: workspace.environments.some((item) => item.id === current.environmentId)
         ? current.environmentId
         : (workspace.environments[0]?.id ?? ""),
@@ -73,6 +82,21 @@ export function RunsPage() {
         : "",
     }));
   }, [workspace.datasets, workspace.environments, workspace.workflows]);
+
+  useEffect(() => {
+    if (!workspace.applicationId || !workspace.organizationId || !workspace.projectId) return;
+    let active = true;
+    void api
+      .listRunConfigurations(workspace.organizationId, workspace.projectId, workspace.applicationId)
+      .then(({ items }) => active && setConfigurations(items));
+    setForm((current) => ({
+      ...current,
+      authState: localStorage.getItem(`flits:auth-state:${workspace.applicationId}`) ?? undefined,
+    }));
+    return () => {
+      active = false;
+    };
+  }, [workspace.applicationId, workspace.organizationId, workspace.projectId]);
 
   const filtered = useMemo(
     () =>
@@ -98,6 +122,8 @@ export function RunsPage() {
       environmentId: form.environmentId,
       workflowId: workflow.id,
       workflowVersion: workflow.currentVersion,
+      browser: form.browser,
+      ...(form.authState ? { authState: form.authState } : {}),
       ...(dataset?.currentVersion
         ? { dataset: { datasetId: dataset.id, version: dataset.currentVersion } }
         : {}),
@@ -108,6 +134,35 @@ export function RunsPage() {
       setAttemptIndex(0);
       setTriggerOpen(false);
     }
+  }
+
+  async function saveConfiguration() {
+    if (
+      !workspace.applicationId ||
+      !form.environmentId ||
+      !form.workflowId ||
+      !configurationName.trim()
+    )
+      return;
+    const configuration = await api.saveRunConfiguration(
+      workspace.actorId,
+      workspace.organizationId,
+      workspace.projectId,
+      {
+        applicationId: workspace.applicationId,
+        name: configurationName.trim(),
+        environmentId: form.environmentId,
+        workflowId: form.workflowId,
+        ...(form.datasetId ? { datasetId: form.datasetId } : {}),
+        browser: form.browser,
+        ...(form.authState ? { authState: form.authState } : {}),
+      },
+    );
+    const next = [
+      ...configurations.filter((item) => item.name !== configuration.name),
+      configuration,
+    ];
+    setConfigurations(next);
   }
 
   return (
@@ -221,6 +276,35 @@ export function RunsPage() {
           onClose={() => setTriggerOpen(false)}
         >
           <form className="modal-form" onSubmit={trigger}>
+            {configurations.length > 0 && (
+              <Field label="Saved configuration">
+                <select
+                  defaultValue=""
+                  onChange={(event) => {
+                    const configuration = configurations.find(
+                      (item) => item.id === event.target.value,
+                    );
+                    if (configuration) {
+                      setConfigurationName(configuration.name);
+                      setForm({
+                        environmentId: configuration.environmentId,
+                        workflowId: configuration.workflowId,
+                        datasetId: configuration.datasetId ?? "",
+                        browser: configuration.browser,
+                        authState: configuration.authState ?? undefined,
+                      });
+                    }
+                  }}
+                >
+                  <option value="">Choose a saved configuration</option>
+                  {configurations.map((configuration) => (
+                    <option key={configuration.id} value={configuration.id}>
+                      {configuration.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <div className="run-readiness">
               <Readiness ready={workspace.environments.length > 0} text="Environment configured" />
               <Readiness
@@ -276,6 +360,49 @@ export function RunsPage() {
                     </option>
                   ))}
               </select>
+            </Field>
+            <Field label="Browser">
+              <select
+                value={form.browser}
+                onChange={(event) =>
+                  setForm({ ...form, browser: event.target.value as BrowserEngine })
+                }
+              >
+                <option value="chromium">Chromium</option>
+                <option value="firefox">Firefox</option>
+                <option value="webkit">WebKit</option>
+              </select>
+            </Field>
+            <label className="checkbox-row">
+              <input
+                checked={Boolean(form.authState)}
+                type="checkbox"
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    authState:
+                      event.target.checked && workspace.applicationId
+                        ? (localStorage.getItem(`flits:auth-state:${workspace.applicationId}`) ??
+                          undefined)
+                        : undefined,
+                  })
+                }
+              />
+              Reuse authentication captured by Live recorder
+            </label>
+            <Field
+              label="Configuration name"
+              hint="Saves this workflow, dataset, environment and browser combination."
+            >
+              <div className="run-configuration-save">
+                <input
+                  value={configurationName}
+                  onChange={(event) => setConfigurationName(event.target.value)}
+                />
+                <Button type="button" onClick={saveConfiguration}>
+                  Save configuration
+                </Button>
+              </div>
             </Field>
             <div className="modal-actions">
               <Button onClick={() => setTriggerOpen(false)}>Cancel</Button>
@@ -495,19 +622,34 @@ function Report({
                       {attempt.artifacts.map((artifact) => (
                         <button
                           key={artifact.id}
-                          onClick={() => setPreview(artifact)}
-                          type="button"
-                        >
-                          <img
-                            alt=""
-                            loading="lazy"
-                            src={api.artifactContentUrl(
+                          onClick={() => {
+                            const url = api.artifactContentUrl(
                               workspace.organizationId,
                               workspace.projectId,
                               run.id,
                               artifact.id,
-                            )}
-                          />
+                            );
+                            if (artifact.kind === "download") window.location.assign(url);
+                            else setPreview(artifact);
+                          }}
+                          type="button"
+                        >
+                          {artifact.kind === "screenshot" ? (
+                            <img
+                              alt=""
+                              loading="lazy"
+                              src={api.artifactContentUrl(
+                                workspace.organizationId,
+                                workspace.projectId,
+                                run.id,
+                                artifact.id,
+                              )}
+                            />
+                          ) : (
+                            <span className="artifact-file-icon">
+                              <Icon name="external" size={16} />
+                            </span>
+                          )}
                           <div>
                             <strong>{artifact.name}</strong>
                             <small>
@@ -534,15 +676,28 @@ function Report({
           title={preview.name}
         >
           <div className="evidence-preview">
-            <img
-              alt={preview.name}
-              src={api.artifactContentUrl(
-                workspace.organizationId,
-                workspace.projectId,
-                run.id,
-                preview.id,
-              )}
-            />
+            {preview.kind === "screenshot" ? (
+              <img
+                alt={preview.name}
+                src={api.artifactContentUrl(
+                  workspace.organizationId,
+                  workspace.projectId,
+                  run.id,
+                  preview.id,
+                )}
+              />
+            ) : (
+              <a
+                href={api.artifactContentUrl(
+                  workspace.organizationId,
+                  workspace.projectId,
+                  run.id,
+                  preview.id,
+                )}
+              >
+                Download {preview.name}
+              </a>
+            )}
             <footer>
               <code>SHA-256 {preview.checksum}</code>
               <span>{preview.contentType}</span>
@@ -569,21 +724,38 @@ function StepEvidence({
     <div className="step-evidence">
       {artifacts.map((artifact) => (
         <button
-          aria-label={`Preview ${artifact.name}`}
+          aria-label={`${artifact.kind === "download" ? "Download" : "Preview"} ${artifact.name}`}
           key={artifact.id}
-          onClick={() => onPreview(artifact)}
+          onClick={() => {
+            if (artifact.kind === "download")
+              window.location.assign(
+                api.artifactContentUrl(
+                  workspace.organizationId,
+                  workspace.projectId,
+                  run.id,
+                  artifact.id,
+                ),
+              );
+            else onPreview(artifact);
+          }}
           type="button"
         >
-          <img
-            alt={`${artifact.stepId ?? "Run"} screenshot`}
-            loading="lazy"
-            src={api.artifactContentUrl(
-              workspace.organizationId,
-              workspace.projectId,
-              run.id,
-              artifact.id,
-            )}
-          />
+          {artifact.kind === "screenshot" ? (
+            <img
+              alt={`${artifact.stepId ?? "Run"} screenshot`}
+              loading="lazy"
+              src={api.artifactContentUrl(
+                workspace.organizationId,
+                workspace.projectId,
+                run.id,
+                artifact.id,
+              )}
+            />
+          ) : (
+            <span className="artifact-file-icon">
+              <Icon name="external" size={16} />
+            </span>
+          )}
           <span>
             <Icon name="external" size={11} />
             {artifact.name}

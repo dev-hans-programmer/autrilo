@@ -33,6 +33,28 @@ export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition 
       });
       continue;
     }
+    if (step.type === "waitForTimeout") {
+      workflowSteps.push({
+        id,
+        type: "waitForTimeout",
+        durationMs: Number(step.value ?? 1_000),
+        context,
+      });
+      continue;
+    }
+    if (step.type === "waitForLoadState") {
+      workflowSteps.push({
+        id,
+        type: "waitForLoadState",
+        state: (step.value ?? "domcontentloaded") as "domcontentloaded" | "load" | "networkidle",
+        context,
+      });
+      continue;
+    }
+    if (step.type === "waitForUrl") {
+      workflowSteps.push({ id, type: "waitForUrl", url: step.value ?? step.url, context });
+      continue;
+    }
     if (!step.target) {
       issues.push(issue(step, "The step has no target locator"));
       continue;
@@ -40,6 +62,47 @@ export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition 
     const locator = step.target.primary;
     if (step.type === "click") {
       workflowSteps.push({ id, type: "click", locator, context });
+      continue;
+    }
+    if (step.type === "hover") {
+      workflowSteps.push({ id, type: "hover", locator, context });
+      continue;
+    }
+    if (step.type === "press") {
+      workflowSteps.push({ id, type: "press", locator, key: step.value ?? "Enter", context });
+      continue;
+    }
+    if (step.type === "dragAndDrop") {
+      if (!step.secondaryTarget) {
+        issues.push(issue(step, "Drag and drop requires a destination target"));
+        continue;
+      }
+      workflowSteps.push({
+        id,
+        type: "dragAndDrop",
+        source: locator,
+        target: step.secondaryTarget.primary,
+        context,
+      });
+      continue;
+    }
+    if (step.type === "scroll") {
+      const movement = parseScroll(step.value);
+      workflowSteps.push({ id, type: "scroll", locator, ...movement, context });
+      continue;
+    }
+    if (step.type === "uploadFile") {
+      workflowSteps.push({
+        id,
+        type: "uploadFile",
+        locator,
+        files: parseFiles(step.value),
+        context,
+      });
+      continue;
+    }
+    if (step.type === "download") {
+      workflowSteps.push({ id, type: "download", locator, saveAs: "downloadedFile", context });
       continue;
     }
     if (step.type.startsWith("assert")) {
@@ -85,6 +148,34 @@ export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition 
     ]);
   }
   return { schemaVersion: 1, steps: workflowSteps };
+}
+
+function parseScroll(value: string | null): { deltaX: number; deltaY: number } {
+  try {
+    const parsed = JSON.parse(value ?? "{}") as { deltaX?: unknown; deltaY?: unknown };
+    return {
+      deltaX: typeof parsed.deltaX === "number" ? Math.round(parsed.deltaX) : 0,
+      deltaY: typeof parsed.deltaY === "number" ? Math.round(parsed.deltaY) : 0,
+    };
+  } catch {
+    return { deltaX: 0, deltaY: 0 };
+  }
+}
+
+function parseFiles(value: string | null): string[] {
+  try {
+    const parsed = JSON.parse(value ?? "[]") as unknown;
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === "string") &&
+      parsed.length
+    ) {
+      return parsed;
+    }
+  } catch {
+    // The fallback below produces a compile error through workflow validation when empty.
+  }
+  return ["{{data.filePath}}"];
 }
 
 function issue(step: RecordedStep, message: string): RecorderCompilationIssue {

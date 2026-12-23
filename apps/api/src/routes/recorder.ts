@@ -225,6 +225,19 @@ export function createRecorderRouter(
       .json(await command(sessions, scopeFrom(request), request.params.sessionId, "stop"));
   });
 
+  router.post(`${collectionPath}/:sessionId/auth-state`, async (request, response) => {
+    mutationContext(request);
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    try {
+      const authState = await sessions.captureAuthState(scope, sessionId);
+      if (!authState) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      response.status(201).json({ authState });
+    } catch (error) {
+      throw mapRecorderError(error);
+    }
+  });
+
   return router;
 }
 

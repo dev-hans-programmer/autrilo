@@ -151,6 +151,104 @@ const screenshotStepSchema = z
   })
   .strict();
 
+const hoverStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("hover"),
+    locator: locatorSchema,
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const pressStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("press"),
+    locator: locatorSchema.optional(),
+    key: templateValueSchema,
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const dragAndDropStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("dragAndDrop"),
+    source: locatorSchema,
+    target: locatorSchema,
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const scrollStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("scroll"),
+    locator: locatorSchema.optional(),
+    deltaX: z.number().int().min(-100_000).max(100_000).default(0),
+    deltaY: z.number().int().min(-100_000).max(100_000),
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const uploadFileStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("uploadFile"),
+    locator: locatorSchema,
+    files: z.array(templateValueSchema).min(1).max(20),
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const downloadStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("download"),
+    locator: locatorSchema,
+    saveAs: z
+      .string()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-zA-Z0-9]*$/, "Use a camelCase variable name"),
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const waitForTimeoutStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("waitForTimeout"),
+    durationMs: z.number().int().min(1).max(120_000),
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const waitForLoadStateStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("waitForLoadState"),
+    state: z.enum(["domcontentloaded", "load", "networkidle"]),
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const waitForUrlStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("waitForUrl"),
+    url: templateValueSchema,
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
 export const workflowStepSchema = z.discriminatedUnion("type", [
   gotoStepSchema,
   clickStepSchema,
@@ -162,6 +260,15 @@ export const workflowStepSchema = z.discriminatedUnion("type", [
   assertValueStepSchema,
   extractTextStepSchema,
   screenshotStepSchema,
+  hoverStepSchema,
+  pressStepSchema,
+  dragAndDropStepSchema,
+  scrollStepSchema,
+  uploadFileStepSchema,
+  downloadStepSchema,
+  waitForTimeoutStepSchema,
+  waitForLoadStateStepSchema,
+  waitForUrlStepSchema,
 ]);
 
 export const workflowDefinitionSchema = z

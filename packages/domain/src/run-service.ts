@@ -11,6 +11,7 @@ import type {
   RunManifest,
   RunPage,
   RunSnapshot,
+  RunConfiguration,
 } from "./run-entities.js";
 import type { RunDispatchQueue, RunRepository, RunScope } from "./run-repository.js";
 
@@ -19,6 +20,8 @@ export interface TriggerRunInput {
   environmentId: string;
   workflowId: string;
   workflowVersion: number;
+  browser: "chromium" | "firefox" | "webkit";
+  authState?: string | undefined;
   dataset?: { datasetId: string; version: number } | undefined;
 }
 
@@ -86,6 +89,7 @@ export class RunService {
         variables: environment.variables,
         secretReferences: environment.secretReferences,
       },
+      execution: { browser: input.browser, authState: input.authState ?? null },
       workflow: {
         id: workflow.workflow.id,
         version: workflow.version.version,
@@ -146,6 +150,49 @@ export class RunService {
         datasetVersion: input.dataset?.version ?? null,
       }),
     });
+  }
+
+  async saveRunConfiguration(
+    scope: RunScope,
+    input: Omit<
+      RunConfiguration,
+      "id" | "organizationId" | "projectId" | "createdBy" | "createdAt" | "updatedAt"
+    >,
+    context: MutationContext,
+  ): Promise<RunConfiguration> {
+    const [workflow, environment, dataset] = await Promise.all([
+      this.controlPlane.getWorkflow({
+        ...scope,
+        applicationId: input.applicationId,
+        workflowId: input.workflowId,
+      }),
+      this.controlPlane.getEnvironment({
+        ...scope,
+        applicationId: input.applicationId,
+        environmentId: input.environmentId,
+      }),
+      input.datasetId
+        ? this.datasets.getDataset({ ...scope, datasetId: input.datasetId })
+        : Promise.resolve(null),
+    ]);
+    if (!workflow) throw new DomainError("RESOURCE_NOT_FOUND", "Workflow not found");
+    if (!environment) throw new DomainError("RESOURCE_NOT_FOUND", "Environment not found");
+    if (input.datasetId && !dataset) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Dataset not found");
+    }
+    const timestamp = new Date().toISOString();
+    return this.runs.saveRunConfiguration({
+      id: randomUUID(),
+      ...scope,
+      ...input,
+      createdBy: context.actorId,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  }
+
+  listRunConfigurations(scope: RunScope & { applicationId: string }): Promise<RunConfiguration[]> {
+    return this.runs.listRunConfigurations(scope);
   }
 
   async getRun(scope: RunScope & { runId: string }): Promise<RunCreation> {

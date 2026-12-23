@@ -396,6 +396,9 @@ class FakeRecorderManager implements RecorderSessionManager {
     return async () => undefined;
   }
   readonly dispatchInput = vi.fn(async (scope: RecorderScope, id: string) => this.get(scope, id));
+  readonly captureAuthState = vi.fn(async (scope: RecorderScope, id: string) =>
+    this.get(scope, id) ? "v1.test.auth.state" : null,
+  );
   events(_sessionId: string): RecorderEvent[] {
     return this.eventItems;
   }

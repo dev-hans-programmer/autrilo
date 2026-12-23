@@ -374,6 +374,26 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
     }
   }
 
+  async function captureAuthState() {
+    if (!session || !workspace.applicationId) return;
+    setBusy("auth-state");
+    setError("");
+    try {
+      const captured = await api.captureRecorderAuthState(
+        workspace.actorId,
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+      );
+      localStorage.setItem(`flits:auth-state:${workspace.applicationId}`, captured.authState);
+    } catch (cause) {
+      setError(messageFrom(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <div className="recorder-page">
       <PageHeader
@@ -382,7 +402,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">DATA BINDINGS · R6.5</span>
+            <span className="recorder-beta">COMPLETE RECORDER · R7</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -423,6 +443,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
           workflowSlug={workflowSlug}
           preview={preview}
           onCommit={commitWorkflow}
+          onCaptureAuthState={captureAuthState}
           onPicker={setPicker}
           onPreview={previewWorkflow}
           onCommand={command}
@@ -871,6 +892,7 @@ function RecorderWorkbench(props: {
   workflowSlug: string;
   preview: RecorderWorkflowPreview | null;
   onCommit: () => void;
+  onCaptureAuthState: () => void;
   onPicker: (active: boolean) => void;
   onPreview: () => void;
   onCommand: (name: "pause" | "resume" | "stop") => void;
@@ -974,6 +996,38 @@ function RecorderWorkbench(props: {
     setSelectedStepId(assertion.id);
   }
 
+  function addSynchronization(type: "waitForTimeout" | "waitForLoadState" | "waitForUrl") {
+    const anchor = selectedStep ?? props.steps.at(-1);
+    if (!anchor) return;
+    const values = {
+      waitForTimeout: "1000",
+      waitForLoadState: "networkidle",
+      waitForUrl: props.session.currentUrl ?? anchor.url,
+    } as const;
+    const step: RecordedStep = {
+      id: crypto.randomUUID(),
+      sequence: anchor.sequence + 1,
+      type,
+      description:
+        type === "waitForTimeout"
+          ? "Wait for 1000 ms"
+          : type === "waitForLoadState"
+            ? "Wait for network idle"
+            : "Wait for current URL",
+      url: anchor.url,
+      value: values[type],
+      target: null,
+      assertion: null,
+      frame: anchor.frame,
+      recordedAt: new Date().toISOString(),
+    };
+    const index = props.steps.findIndex((item) => item.id === anchor.id);
+    const next = [...props.steps];
+    next.splice(index + 1, 0, step);
+    props.onStepsChange(next);
+    setSelectedStepId(step.id);
+  }
+
   function bindToColumn(path: string) {
     if (!selectedStep || !editable) return;
     replaceSelected(bindRecordedStep(selectedStep, path));
@@ -1072,6 +1126,15 @@ function RecorderWorkbench(props: {
             type="button"
           >
             <Icon name="data" size={14} /> Data{bindings.length > 0 ? ` · ${bindings.length}` : ""}
+          </button>
+          <button
+            className="recorder-control"
+            disabled={!active || Boolean(props.busy)}
+            onClick={props.onCaptureAuthState}
+            type="button"
+          >
+            <Icon name="settings" size={14} />{" "}
+            {props.busy === "auth-state" ? "Capturing…" : "Capture login"}
           </button>
           <button
             className="recorder-control"
@@ -1267,6 +1330,27 @@ function RecorderWorkbench(props: {
                   />
                 </label>
               )}
+              {(
+                [
+                  "press",
+                  "scroll",
+                  "uploadFile",
+                  "waitForTimeout",
+                  "waitForLoadState",
+                  "waitForUrl",
+                ] as RecordedStep["type"][]
+              ).includes(selectedStep.type) && (
+                <label className="field">
+                  <span className="field__label">Recorded value</span>
+                  <input
+                    disabled={!editable}
+                    value={selectedStep.value ?? ""}
+                    onChange={(event) =>
+                      replaceSelected({ ...selectedStep, value: event.target.value })
+                    }
+                  />
+                </label>
+              )}
               {selectedStep.type.startsWith("assert") && selectedStep.assertion && (
                 <>
                   <label className="field">
@@ -1384,6 +1468,30 @@ function RecorderWorkbench(props: {
                   type="button"
                 >
                   <Icon name="trash" size={13} />
+                </button>
+              </div>
+              <div className="recorder-sync-controls">
+                <span>Synchronization</span>
+                <button
+                  disabled={!editable}
+                  onClick={() => addSynchronization("waitForTimeout")}
+                  type="button"
+                >
+                  + Time
+                </button>
+                <button
+                  disabled={!editable}
+                  onClick={() => addSynchronization("waitForLoadState")}
+                  type="button"
+                >
+                  + Page idle
+                </button>
+                <button
+                  disabled={!editable}
+                  onClick={() => addSynchronization("waitForUrl")}
+                  type="button"
+                >
+                  + URL
                 </button>
               </div>
             </section>

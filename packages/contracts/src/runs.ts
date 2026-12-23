@@ -4,12 +4,48 @@ import { workflowDefinitionSchema } from "@flits/workflow";
 
 import { identifierSchema } from "./control-plane.js";
 
+export const browserEngineSchema = z.enum(["chromium", "firefox", "webkit"]);
+
+export const saveRunConfigurationRequestSchema = z
+  .object({
+    applicationId: identifierSchema,
+    name: z.string().trim().min(1).max(120),
+    environmentId: identifierSchema,
+    workflowId: identifierSchema,
+    datasetId: identifierSchema.nullable().optional(),
+    browser: browserEngineSchema,
+    authState: z.string().min(20).max(250_000).optional(),
+  })
+  .strict();
+
+export const runConfigurationSchema = z.object({
+  id: identifierSchema,
+  organizationId: identifierSchema,
+  projectId: identifierSchema,
+  applicationId: identifierSchema,
+  name: z.string(),
+  environmentId: identifierSchema,
+  workflowId: identifierSchema,
+  datasetId: identifierSchema.nullable(),
+  browser: browserEngineSchema,
+  authState: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const runConfigurationListResponseSchema = z.object({
+  items: z.array(runConfigurationSchema),
+});
+
 export const triggerRunRequestSchema = z
   .object({
     applicationId: identifierSchema,
     environmentId: identifierSchema,
     workflowId: identifierSchema,
     workflowVersion: z.number().int().positive(),
+    browser: browserEngineSchema.default("chromium"),
+    authState: z.string().min(20).max(250_000).optional(),
     dataset: z
       .object({
         datasetId: identifierSchema,
@@ -69,6 +105,9 @@ export const runManifestSchema = z.object({
     variables: z.record(z.string(), z.string()),
     secretReferences: z.record(z.string(), z.string()),
   }),
+  execution: z
+    .object({ browser: browserEngineSchema, authState: z.string().nullable() })
+    .default({ browser: "chromium", authState: null }),
   workflow: z.object({
     id: identifierSchema,
     version: z.number().int().positive(),
@@ -139,7 +178,7 @@ export const runArtifactSchema = z.object({
   projectId: identifierSchema,
   stepId: z.string().nullable(),
   name: z.string().min(1).max(120),
-  kind: z.literal("screenshot"),
+  kind: z.enum(["screenshot", "download"]),
   contentType: z.string().min(1),
   storageKey: z.string().min(1),
   byteSize: z.number().int().nonnegative(),
@@ -173,6 +212,9 @@ export const runExecutionDetailsSchema = z.object({
 });
 
 export type TriggerRunRequest = z.infer<typeof triggerRunRequestSchema>;
+export type BrowserEngine = z.infer<typeof browserEngineSchema>;
+export type SaveRunConfigurationRequest = z.infer<typeof saveRunConfigurationRequestSchema>;
+export type RunConfiguration = z.infer<typeof runConfigurationSchema>;
 export type Run = z.infer<typeof runSchema>;
 export type RunCreation = z.infer<typeof runCreationSchema>;
 export type RunListResponse = z.infer<typeof runListResponseSchema>;

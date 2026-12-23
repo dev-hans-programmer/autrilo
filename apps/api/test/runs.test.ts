@@ -9,6 +9,7 @@ import {
   organizationSchema,
   projectSchema,
   runCreationSchema,
+  runConfigurationSchema,
   runExecutionDetailsSchema,
   runListResponseSchema,
   workflowPublicationSchema,
@@ -119,6 +120,33 @@ describe("run orchestration API", () => {
     );
     expect(execution).toEqual({ runId: creation.run.id, status: "queued", attempts: [] });
     expect(repository.auditEvents.at(-1)?.action).toBe("run.triggered");
+  });
+
+  it("persists reusable run configurations", async () => {
+    const configurationPath = runPath.replace(/\/runs$/, "/run-configurations");
+    const created = runConfigurationSchema.parse(
+      (
+        await request(app)
+          .post(configurationPath)
+          .set("x-flits-actor-id", actorId)
+          .send({
+            applicationId: runRequest.applicationId,
+            name: "Desktop smoke",
+            environmentId: runRequest.environmentId,
+            workflowId: runRequest.workflowId,
+            datasetId: runRequest.dataset.datasetId,
+            browser: "firefox",
+          })
+          .expect(201)
+      ).body,
+    );
+
+    expect(created).toMatchObject({ name: "Desktop smoke", browser: "firefox" });
+    const listed = await request(app)
+      .get(configurationPath)
+      .query({ applicationId: runRequest.applicationId })
+      .expect(200);
+    expect(listed.body.items).toEqual([created]);
   });
 
   it("replays the same request safely and rejects reuse for different input", async () => {

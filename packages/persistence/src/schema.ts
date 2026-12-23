@@ -5,6 +5,7 @@ import {
   jsonb,
   pgTable,
   timestamp,
+  text,
   unique,
   uniqueIndex,
   uuid,
@@ -345,6 +346,34 @@ export const runs = pgTable(
   ],
 );
 
+export const runConfigurations = pgTable(
+  "run_configurations",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    environmentId: uuid("environment_id").notNull(),
+    workflowId: uuid("workflow_id").notNull(),
+    datasetId: uuid("dataset_id"),
+    browser: varchar("browser", { length: 20 }).notNull(),
+    authState: text("auth_state"),
+    createdBy: varchar("created_by", { length: 255 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("run_configurations_application_updated_idx").on(table.applicationId, table.updatedAt),
+    uniqueIndex("run_configurations_application_name_unique").on(table.applicationId, table.name),
+    foreignKey({
+      name: "run_configurations_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
 export const runSnapshots = pgTable(
   "run_snapshots",
   {
@@ -538,6 +567,7 @@ export const schema = {
   datasets,
   datasetVersions,
   runs,
+  runConfigurations,
   runSnapshots,
   runAttempts,
   runStepResults,

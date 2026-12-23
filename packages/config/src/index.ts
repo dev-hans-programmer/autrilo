@@ -19,6 +19,10 @@ const commonEnvironmentSchema = z.object({
   REDIS_URL: z.url().default("redis://:flits@127.0.0.1:6379"),
   OTEL_SDK_DISABLED: booleanFromEnvironment,
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default("http://127.0.0.1:4318"),
+  AUTH_STATE_ENCRYPTION_KEY: z
+    .string()
+    .min(32)
+    .default("flits-development-auth-state-key-change-me"),
 });
 
 const apiEnvironmentSchema = commonEnvironmentSchema.extend({
@@ -78,6 +82,7 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     redisUrl: parsed.REDIS_URL,
     telemetryDisabled: parsed.OTEL_SDK_DISABLED,
     telemetryEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    authStateEncryptionKey: parsed.AUTH_STATE_ENCRYPTION_KEY,
     host: parsed.API_HOST,
     port: parsed.API_PORT,
     runDispatchIntervalMs: parsed.RUN_DISPATCH_INTERVAL_MS,
@@ -107,6 +112,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     redisUrl: parsed.REDIS_URL,
     telemetryDisabled: parsed.OTEL_SDK_DISABLED,
     telemetryEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    authStateEncryptionKey: parsed.AUTH_STATE_ENCRYPTION_KEY,
     healthHost: parsed.WORKER_HEALTH_HOST,
     healthPort: parsed.WORKER_HEALTH_PORT,
     heartbeatIntervalMs: parsed.WORKER_HEARTBEAT_INTERVAL_MS,

@@ -52,6 +52,7 @@ export async function startApi(config: ApiConfig) {
       defaultTimeoutMs: config.recorderBrowserTimeoutMs,
       sessionTtlMs: config.recorderSessionTtlMs,
       maxSessions: config.recorderMaxSessions,
+      authStateEncryptionKey: config.authStateEncryptionKey,
       observe(observation) {
         const attributes = {
           "recorder.event.type": observation.eventType,

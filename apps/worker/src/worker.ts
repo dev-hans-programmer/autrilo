@@ -27,6 +27,7 @@ export function startWorker(config: WorkerConfig) {
   const browsers = new PlaywrightSessionFactory({
     headless: config.browserHeadless,
     defaultTimeoutMs: config.browserTimeoutMs,
+    authStateEncryptionKey: config.authStateEncryptionKey,
   });
   const artifactStore =
     config.artifactStore === "filesystem"

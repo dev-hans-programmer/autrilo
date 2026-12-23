@@ -1545,6 +1545,19 @@ td code {
 .preview-summary code {
   color: #555aad;
 }
+.preview-summary button {
+  margin-left: auto;
+  padding: 4px 9px;
+  border: 1px solid #d8dcf3;
+  border-radius: 5px;
+  color: #555aad;
+  background: #f6f6ff;
+  font: inherit;
+  font-weight: 750;
+}
+.preview-summary span:last-of-type {
+  margin-left: auto;
+}
 .data-preview .table-wrap {
   max-height: 440px;
   border: 1px solid #e3e6eb;
@@ -1561,6 +1574,30 @@ td code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.data-preview td input {
+  width: 100%;
+  min-width: 130px;
+  padding: 6px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #3f4a5e;
+  background: transparent;
+  font:
+    9px/1.3 "SFMono-Regular",
+    Consolas,
+    monospace;
+}
+.data-preview td input:focus {
+  border-color: #a9abec;
+  outline: 0;
+  background: white;
+}
+.dataset-row-delete {
+  margin-left: 5px;
+  border: 0;
+  color: #b44b58;
+  background: transparent;
 }
 .null-value {
   color: #b0b7c1;
@@ -2057,6 +2094,13 @@ td code {
   background: white;
   color: inherit;
   text-align: left;
+}
+.artifact-file-icon {
+  display: grid;
+  min-height: 48px;
+  place-items: center;
+  color: #5b61b7;
+  background: #f1f2ff;
 }
 .artifact-list button:hover {
   border-color: #a9abec;
@@ -3515,6 +3559,36 @@ td code {
   margin-left: auto;
   color: #b4404d;
   background: #fff7f8;
+}
+.recorder-sync-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #eceef2;
+}
+.recorder-sync-controls span {
+  width: 100%;
+  color: #8a93a2;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.recorder-sync-controls button {
+  padding: 5px 7px;
+  border: 1px solid #dfe3e9;
+  border-radius: 5px;
+  color: #606a7c;
+  background: #f8f9fb;
+  font-size: 7px;
+}
+.run-configuration-save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
 }
 .recorder-commit-panel > button {
   display: flex;

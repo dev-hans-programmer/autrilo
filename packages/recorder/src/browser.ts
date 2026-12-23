@@ -32,10 +32,21 @@ export interface BrowserFrameContext {
 }
 
 export interface BrowserActionSnapshot {
-  type: "click" | "fill" | "selectOption" | "assertText";
+  type:
+    | "click"
+    | "fill"
+    | "selectOption"
+    | "assertText"
+    | "hover"
+    | "press"
+    | "dragAndDrop"
+    | "scroll"
+    | "uploadFile"
+    | "download";
   value: string | null;
   sensitive: boolean;
   target: BrowserElementSnapshot;
+  secondaryTarget?: BrowserElementSnapshot | undefined;
   frame: BrowserFrameContext;
   timestamp: string;
 }
@@ -66,6 +77,7 @@ export interface RecorderBrowser {
     elementListener: (element: BrowserElementHoverSnapshot) => void,
   ): Promise<() => Promise<void>>;
   dispatchInput(input: RecorderLiveInput): Promise<void>;
+  storageState(): Promise<string>;
   close(): Promise<void>;
   onNavigated(listener: (navigation: BrowserNavigationSnapshot) => void): void;
   onAction(listener: (action: BrowserActionSnapshot) => void): void;

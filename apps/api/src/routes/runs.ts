@@ -1,4 +1,9 @@
-import { identifierSchema, runListQuerySchema, triggerRunRequestSchema } from "@flits/contracts";
+import {
+  identifierSchema,
+  runListQuerySchema,
+  saveRunConfigurationRequestSchema,
+  triggerRunRequestSchema,
+} from "@flits/contracts";
 import {
   DomainError,
   type RunOutboxDispatcher,
@@ -21,6 +26,33 @@ export function createRunRouter(
 ): Router {
   const router = Router();
   const collection = "/organizations/:organizationId/projects/:projectId/runs";
+  const configurationCollection =
+    "/organizations/:organizationId/projects/:projectId/run-configurations";
+
+  router.get(configurationCollection, async (request, response) => {
+    const applicationId = identifierSchema.parse(request.query.applicationId);
+    response.status(200).json({
+      items: await service.listRunConfigurations({ ...runScope(request), applicationId }),
+    });
+  });
+
+  router.post(configurationCollection, async (request, response) => {
+    const input = saveRunConfigurationRequestSchema.parse(request.body);
+    const saved = await service.saveRunConfiguration(
+      runScope(request),
+      {
+        applicationId: input.applicationId,
+        name: input.name,
+        environmentId: input.environmentId,
+        workflowId: input.workflowId,
+        datasetId: input.datasetId ?? null,
+        browser: input.browser,
+        authState: input.authState ?? null,
+      },
+      mutationContext(request),
+    );
+    response.status(201).json(saved);
+  });
 
   router.post(collection, async (request, response) => {
     const scope = runScope(request);
@@ -102,7 +134,9 @@ export function createRunRouter(
     response.status(200);
     response.setHeader("Content-Type", artifact.contentType);
     response.setHeader("Content-Length", String(artifact.byteSize));
-    response.setHeader("Content-Disposition", `inline; filename="${safeName(artifact.name)}.png"`);
+    const disposition = artifact.kind === "download" ? "attachment" : "inline";
+    const filename = safeName(artifact.name) + (artifact.kind === "screenshot" ? ".png" : "");
+    response.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
     response.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     await pipeline(await artifactReader.open(artifact.storageKey), response);
   });
