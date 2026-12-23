@@ -1,5 +1,5 @@
 import type { ApiConfig } from "@flits/config";
-import { ControlPlaneService } from "@flits/domain";
+import { ControlPlaneService, DatasetService } from "@flits/domain";
 import { createLogger } from "@flits/observability";
 import { PostgresControlPlaneRepository } from "@flits/persistence";
 
@@ -17,10 +17,12 @@ export async function startApi(config: ApiConfig) {
     connectionTimeoutMillis: config.databaseConnectionTimeoutMs,
   });
   const controlPlane = new ControlPlaneService(repository);
+  const datasets = new DatasetService(repository);
   const app = createApp({
     environment: config.nodeEnv,
     logLevel: config.logLevel,
     controlPlane,
+    datasets,
   });
 
   const server = app.listen(config.port, config.host, () => {

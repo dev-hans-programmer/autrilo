@@ -1,6 +1,6 @@
 {
   "name": "@flits/persistence",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@flits/dataset": "workspace:*",
     "@flits/domain": "workspace:*",
     "@flits/workflow": "workspace:*",
     "drizzle-orm": "0.45.4",

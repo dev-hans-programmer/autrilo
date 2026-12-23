@@ -15,6 +15,15 @@ import {
 import { apiErrorSchema } from "./errors.js";
 import { healthResponseSchema } from "./health.js";
 import {
+  createDatasetRequestSchema,
+  datasetListResponseSchema,
+  datasetPublicationSchema,
+  datasetSchema,
+  datasetVersionSchema,
+  publishDatasetRequestSchema,
+  updateDatasetDraftRequestSchema,
+} from "./datasets.js";
+import {
   createWorkflowRequestSchema,
   publishWorkflowRequestSchema,
   updateWorkflowDraftRequestSchema,
@@ -48,6 +57,7 @@ const organizationId = pathParameter("organizationId");
 const projectId = pathParameter("projectId");
 const applicationId = pathParameter("applicationId");
 const workflowId = pathParameter("workflowId");
+const datasetId = pathParameter("datasetId");
 const versionParameter = {
   name: "version",
   in: "path",
@@ -59,8 +69,8 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.3.0",
-    description: "Tenant-scoped application registration and workflow authoring.",
+    version: "0.4.0",
+    description: "Tenant-scoped application, workflow and dataset authoring.",
   },
   servers: [{ url: "/api/v1" }],
   paths: {
@@ -225,6 +235,79 @@ export const openApiDocument = {
           },
         },
       },
+    "/organizations/{organizationId}/projects/{projectId}/datasets": {
+      get: {
+        operationId: "listDatasets",
+        tags: ["Datasets"],
+        parameters: [
+          organizationId,
+          projectId,
+          queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          queryParameter("cursor", { type: "string" }),
+        ],
+        responses: {
+          "200": response("Dataset page", "DatasetListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+      post: {
+        operationId: "createDataset",
+        tags: ["Datasets"],
+        parameters: [actorHeader, organizationId, projectId],
+        requestBody: requestBody("CreateDatasetRequest"),
+        responses: {
+          "201": response("Created", "Dataset"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/projects/{projectId}/datasets/{datasetId}": {
+      get: {
+        operationId: "getDataset",
+        tags: ["Datasets"],
+        parameters: [organizationId, projectId, datasetId],
+        responses: {
+          "200": response("Dataset", "Dataset"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/projects/{projectId}/datasets/{datasetId}/draft": {
+      put: {
+        operationId: "updateDatasetDraft",
+        tags: ["Datasets"],
+        parameters: [actorHeader, organizationId, projectId, datasetId],
+        requestBody: requestBody("UpdateDatasetDraftRequest"),
+        responses: {
+          "200": response("Updated", "Dataset"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/projects/{projectId}/datasets/{datasetId}/publish": {
+      post: {
+        operationId: "publishDataset",
+        tags: ["Datasets"],
+        parameters: [actorHeader, organizationId, projectId, datasetId],
+        requestBody: requestBody("PublishDatasetRequest"),
+        responses: {
+          "201": response("Published", "DatasetPublication"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/projects/{projectId}/datasets/{datasetId}/versions/{version}":
+      {
+        get: {
+          operationId: "getDatasetVersion",
+          tags: ["Datasets"],
+          parameters: [organizationId, projectId, datasetId, versionParameter],
+          responses: {
+            "200": response("Published dataset", "DatasetPublication"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
   },
   components: {
     schemas: {
@@ -247,6 +330,13 @@ export const openApiDocument = {
       WorkflowVersion: schema(workflowVersionSchema),
       WorkflowPublication: schema(workflowPublicationSchema),
       WorkflowListResponse: schema(workflowListResponseSchema),
+      CreateDatasetRequest: schema(createDatasetRequestSchema),
+      UpdateDatasetDraftRequest: schema(updateDatasetDraftRequestSchema),
+      PublishDatasetRequest: schema(publishDatasetRequestSchema),
+      Dataset: schema(datasetSchema),
+      DatasetVersion: schema(datasetVersionSchema),
+      DatasetPublication: schema(datasetPublicationSchema),
+      DatasetListResponse: schema(datasetListResponseSchema),
     },
   },
 } as const;

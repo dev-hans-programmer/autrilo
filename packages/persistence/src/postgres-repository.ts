@@ -3,15 +3,23 @@ import type {
   ApplicationRegistration,
   ApplicationVersion,
   ControlPlaneRepository,
+  CreateDatasetRecord,
   CreateEnvironmentRecord,
   CreateOrganizationRecord,
   CreateProjectRecord,
+  Dataset,
+  DatasetIdentity,
+  DatasetPublication,
+  DatasetScope,
+  DatasetVersion,
   Environment,
   Organization,
   Project,
+  PublishDatasetRecord,
   PublishWorkflowRecord,
   RegisterApplicationRecord,
   UpdateWorkflowDraftRecord,
+  UpdateDatasetDraftRecord,
   Workflow,
   WorkflowIdentity,
   WorkflowPublication,
@@ -28,6 +36,8 @@ import {
   applicationVersions,
   applications,
   auditEvents,
+  datasets,
+  datasetVersions,
   environments,
   organizations,
   projects,
@@ -407,6 +417,190 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     return rows.map(fromWorkflowRow);
   }
 
+  async createDataset(record: CreateDatasetRecord): Promise<Dataset> {
+    try {
+      await this.database.transaction(async (transaction) => {
+        const parent = await transaction
+          .select({ id: projects.id })
+          .from(projects)
+          .where(
+            and(
+              eq(projects.id, record.dataset.projectId),
+              eq(projects.organizationId, record.dataset.organizationId),
+            ),
+          )
+          .limit(1);
+        if (!parent[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Project not found");
+        await transaction.insert(datasets).values(toDatasetRow(record.dataset));
+        await transaction.insert(auditEvents).values(toAuditRow(record.auditEvent));
+      });
+      return record.dataset;
+    } catch (error) {
+      throw mapDatabaseError(error, "Dataset slug already exists in this project");
+    }
+  }
+
+  async updateDatasetDraft(record: UpdateDatasetDraftRecord): Promise<Dataset> {
+    return this.database.transaction(async (transaction) => {
+      const updated = await transaction
+        .update(datasets)
+        .set({
+          ...(record.name ? { name: record.name } : {}),
+          draftDefinition: record.definition,
+          draftRevision: sql`${datasets.draftRevision} + 1`,
+          updatedAt: new Date(record.updatedAt),
+        })
+        .where(
+          and(
+            datasetScopeCondition(record),
+            eq(datasets.draftRevision, record.expectedRevision),
+            sql`${datasets.archivedAt} is null`,
+          ),
+        )
+        .returning();
+      if (!updated[0]) {
+        const current = await transaction
+          .select({ revision: datasets.draftRevision })
+          .from(datasets)
+          .where(datasetScopeCondition(record))
+          .limit(1);
+        if (!current[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Dataset not found");
+        throw datasetRevisionConflict(current[0].revision);
+      }
+      await transaction.insert(auditEvents).values(toAuditRow(record.auditEvent));
+      return fromDatasetRow(updated[0]);
+    });
+  }
+
+  async publishDataset(record: PublishDatasetRecord): Promise<DatasetPublication> {
+    return this.database.transaction(async (transaction) => {
+      const selected = await transaction
+        .select()
+        .from(datasets)
+        .where(and(datasetScopeCondition(record), sql`${datasets.archivedAt} is null`))
+        .limit(1)
+        .for("update");
+      if (!selected[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Dataset not found");
+      const dataset = fromDatasetRow(selected[0]);
+      if (dataset.draftRevision !== record.expectedRevision) {
+        throw datasetRevisionConflict(dataset.draftRevision);
+      }
+      if (dataset.currentVersion) {
+        const current = await transaction
+          .select({
+            version: datasetVersions.version,
+            sourceRevision: datasetVersions.sourceRevision,
+          })
+          .from(datasetVersions)
+          .where(
+            and(
+              eq(datasetVersions.datasetId, dataset.id),
+              eq(datasetVersions.version, dataset.currentVersion),
+            ),
+          )
+          .limit(1);
+        if (current[0]?.sourceRevision === record.expectedRevision) {
+          throw new DomainError("CONFLICT", "This dataset draft is already published", {
+            currentVersion: current[0].version,
+            sourceRevision: current[0].sourceRevision,
+          });
+        }
+      }
+      const versionNumber = (dataset.currentVersion ?? 0) + 1;
+      const version: DatasetVersion = {
+        id: record.versionId,
+        organizationId: dataset.organizationId,
+        projectId: dataset.projectId,
+        datasetId: dataset.id,
+        version: versionNumber,
+        sourceRevision: dataset.draftRevision,
+        definition: dataset.draftDefinition,
+        contentHash: record.contentHash,
+        rowCount: record.rowCount,
+        byteSize: record.byteSize,
+        publishedBy: record.publishedBy,
+        createdAt: record.createdAt,
+      };
+      await transaction.insert(datasetVersions).values(toDatasetVersionRow(version));
+      const updated = await transaction
+        .update(datasets)
+        .set({ currentVersion: versionNumber, updatedAt: new Date(record.createdAt) })
+        .where(eq(datasets.id, dataset.id))
+        .returning();
+      await transaction.insert(auditEvents).values(
+        toAuditRow({
+          ...record.auditEvent,
+          data: {
+            ...record.auditEvent.data,
+            version: versionNumber,
+            contentHash: record.contentHash,
+          },
+        }),
+      );
+      return { dataset: fromDatasetRow(updated[0]!), version };
+    });
+  }
+
+  async getDataset(scope: DatasetIdentity): Promise<Dataset | null> {
+    const rows = await this.database
+      .select()
+      .from(datasets)
+      .where(datasetScopeCondition(scope))
+      .limit(1);
+    return rows[0] ? fromDatasetRow(rows[0]) : null;
+  }
+
+  async getDatasetVersion(
+    scope: DatasetIdentity & { version: number },
+  ): Promise<DatasetPublication | null> {
+    const rows = await this.database
+      .select({ dataset: datasets, version: datasetVersions })
+      .from(datasets)
+      .innerJoin(
+        datasetVersions,
+        and(eq(datasetVersions.datasetId, datasets.id), eq(datasetVersions.version, scope.version)),
+      )
+      .where(datasetScopeCondition(scope))
+      .limit(1);
+    return rows[0]
+      ? {
+          dataset: fromDatasetRow(rows[0].dataset),
+          version: fromDatasetVersionRow(rows[0].version),
+        }
+      : null;
+  }
+
+  async listDatasets(
+    scope: DatasetScope & {
+      limit: number;
+      cursor?: { createdAt: string; id: string } | undefined;
+    },
+  ): Promise<Dataset[]> {
+    const cursorCondition = scope.cursor
+      ? or(
+          gt(datasets.createdAt, new Date(scope.cursor.createdAt)),
+          and(
+            eq(datasets.createdAt, new Date(scope.cursor.createdAt)),
+            gt(datasets.id, scope.cursor.id),
+          ),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(datasets)
+      .where(
+        and(
+          eq(datasets.organizationId, scope.organizationId),
+          eq(datasets.projectId, scope.projectId),
+          sql`${datasets.archivedAt} is null`,
+          cursorCondition,
+        ),
+      )
+      .orderBy(asc(datasets.createdAt), asc(datasets.id))
+      .limit(scope.limit);
+    return rows.map(fromDatasetRow);
+  }
+
   async isReady(): Promise<boolean> {
     try {
       await this.database.execute(sql`select 1`);
@@ -462,6 +656,19 @@ function toWorkflowVersionRow(value: WorkflowVersion) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
 
+function toDatasetRow(value: Dataset) {
+  return {
+    ...value,
+    createdAt: new Date(value.createdAt),
+    updatedAt: new Date(value.updatedAt),
+    archivedAt: value.archivedAt ? new Date(value.archivedAt) : null,
+  };
+}
+
+function toDatasetVersionRow(value: DatasetVersion) {
+  return { ...value, createdAt: new Date(value.createdAt) };
+}
+
 function toAuditRow(value: RegisterApplicationRecord["auditEvent"]) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
@@ -491,6 +698,19 @@ function fromWorkflowVersionRow(value: typeof workflowVersions.$inferSelect): Wo
   return { ...value, createdAt: value.createdAt.toISOString() };
 }
 
+function fromDatasetRow(value: typeof datasets.$inferSelect): Dataset {
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+    archivedAt: value.archivedAt?.toISOString() ?? null,
+  };
+}
+
+function fromDatasetVersionRow(value: typeof datasetVersions.$inferSelect): DatasetVersion {
+  return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
 function mapDatabaseError(error: unknown, conflictMessage: string): Error {
   if (error instanceof DomainError) return error;
   if (isPostgresError(error, "23505")) return new DomainError("CONFLICT", conflictMessage);
@@ -515,4 +735,16 @@ function workflowScopeCondition(scope: WorkflowIdentity) {
 
 function revisionConflict(currentRevision: number): DomainError {
   return new DomainError("CONFLICT", "Workflow draft revision is stale", { currentRevision });
+}
+
+function datasetScopeCondition(scope: DatasetIdentity) {
+  return and(
+    eq(datasets.id, scope.datasetId),
+    eq(datasets.organizationId, scope.organizationId),
+    eq(datasets.projectId, scope.projectId),
+  );
+}
+
+function datasetRevisionConflict(currentRevision: number): DomainError {
+  return new DomainError("CONFLICT", "Dataset draft revision is stale", { currentRevision });
 }

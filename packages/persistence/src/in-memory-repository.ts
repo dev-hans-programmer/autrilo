@@ -2,15 +2,23 @@ import type {
   ApplicationRegistration,
   AuditEvent,
   ControlPlaneRepository,
+  CreateDatasetRecord,
   CreateEnvironmentRecord,
   CreateOrganizationRecord,
   CreateProjectRecord,
+  Dataset,
+  DatasetIdentity,
+  DatasetPublication,
+  DatasetScope,
+  DatasetVersion,
   Environment,
   Organization,
   Project,
+  PublishDatasetRecord,
   PublishWorkflowRecord,
   RegisterApplicationRecord,
   UpdateWorkflowDraftRecord,
+  UpdateDatasetDraftRecord,
   Workflow,
   WorkflowIdentity,
   WorkflowPublication,
@@ -27,6 +35,8 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
   readonly environments = new Map<string, Environment>();
   readonly workflows = new Map<string, Workflow>();
   readonly workflowVersions = new Map<string, WorkflowVersion>();
+  readonly datasets = new Map<string, Dataset>();
+  readonly datasetVersions = new Map<string, DatasetVersion>();
   readonly auditEvents: AuditEvent[] = [];
 
   async createOrganization(record: CreateOrganizationRecord): Promise<Organization> {
@@ -244,6 +254,111 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
       .slice(0, scope.limit);
   }
 
+  async createDataset(record: CreateDatasetRecord): Promise<Dataset> {
+    const project = this.projects.get(record.dataset.projectId);
+    if (!project || project.organizationId !== record.dataset.organizationId) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Project not found");
+    }
+    if (
+      [...this.datasets.values()].some(
+        (item) => item.projectId === record.dataset.projectId && item.slug === record.dataset.slug,
+      )
+    ) {
+      throw new DomainError("CONFLICT", "Dataset slug already exists in this project");
+    }
+    this.datasets.set(record.dataset.id, record.dataset);
+    this.auditEvents.push(record.auditEvent);
+    return record.dataset;
+  }
+
+  async updateDatasetDraft(record: UpdateDatasetDraftRecord): Promise<Dataset> {
+    const dataset = this.scopedDataset(record);
+    if (!dataset) throw new DomainError("RESOURCE_NOT_FOUND", "Dataset not found");
+    if (dataset.draftRevision !== record.expectedRevision) {
+      throw datasetRevisionConflict(dataset.draftRevision);
+    }
+    const updated: Dataset = {
+      ...dataset,
+      name: record.name ?? dataset.name,
+      draftDefinition: record.definition,
+      draftRevision: dataset.draftRevision + 1,
+      updatedAt: record.updatedAt,
+    };
+    this.datasets.set(updated.id, updated);
+    this.auditEvents.push(record.auditEvent);
+    return updated;
+  }
+
+  async publishDataset(record: PublishDatasetRecord): Promise<DatasetPublication> {
+    const dataset = this.scopedDataset(record);
+    if (!dataset) throw new DomainError("RESOURCE_NOT_FOUND", "Dataset not found");
+    if (dataset.draftRevision !== record.expectedRevision) {
+      throw datasetRevisionConflict(dataset.draftRevision);
+    }
+    const current = dataset.currentVersion
+      ? this.datasetVersions.get(versionKey(dataset.id, dataset.currentVersion))
+      : undefined;
+    if (current?.sourceRevision === record.expectedRevision) {
+      throw new DomainError("CONFLICT", "This dataset draft is already published", {
+        currentVersion: current.version,
+        sourceRevision: current.sourceRevision,
+      });
+    }
+    const versionNumber = (dataset.currentVersion ?? 0) + 1;
+    const version: DatasetVersion = {
+      id: record.versionId,
+      organizationId: dataset.organizationId,
+      projectId: dataset.projectId,
+      datasetId: dataset.id,
+      version: versionNumber,
+      sourceRevision: dataset.draftRevision,
+      definition: dataset.draftDefinition,
+      contentHash: record.contentHash,
+      rowCount: record.rowCount,
+      byteSize: record.byteSize,
+      publishedBy: record.publishedBy,
+      createdAt: record.createdAt,
+    };
+    const updated = { ...dataset, currentVersion: versionNumber, updatedAt: record.createdAt };
+    this.datasets.set(updated.id, updated);
+    this.datasetVersions.set(versionKey(updated.id, versionNumber), version);
+    this.auditEvents.push({
+      ...record.auditEvent,
+      data: { ...record.auditEvent.data, version: versionNumber, contentHash: record.contentHash },
+    });
+    return { dataset: updated, version };
+  }
+
+  async getDataset(scope: DatasetIdentity): Promise<Dataset | null> {
+    return this.scopedDataset(scope) ?? null;
+  }
+
+  async getDatasetVersion(
+    scope: DatasetIdentity & { version: number },
+  ): Promise<DatasetPublication | null> {
+    const dataset = this.scopedDataset(scope);
+    const version = this.datasetVersions.get(versionKey(scope.datasetId, scope.version));
+    return dataset && version ? { dataset, version } : null;
+  }
+
+  async listDatasets(
+    scope: DatasetScope & {
+      limit: number;
+      cursor?: { createdAt: string; id: string } | undefined;
+    },
+  ): Promise<Dataset[]> {
+    return [...this.datasets.values()]
+      .filter(
+        (dataset) =>
+          dataset.organizationId === scope.organizationId &&
+          dataset.projectId === scope.projectId &&
+          dataset.archivedAt === null &&
+          (!scope.cursor || compareApplication(dataset, scope.cursor) > 0),
+      )
+      .sort(compareApplication)
+      .slice(0, scope.limit);
+  }
+
   async isReady(): Promise<boolean> {
     return true;
   }
@@ -257,6 +372,15 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
       workflow.projectId === scope.projectId &&
       workflow.applicationId === scope.applicationId
       ? workflow
+      : undefined;
+  }
+
+  private scopedDataset(scope: DatasetIdentity): Dataset | undefined {
+    const dataset = this.datasets.get(scope.datasetId);
+    return dataset &&
+      dataset.organizationId === scope.organizationId &&
+      dataset.projectId === scope.projectId
+      ? dataset
       : undefined;
   }
 }
@@ -274,4 +398,8 @@ function versionKey(workflowId: string, version: number): string {
 
 function revisionConflict(currentRevision: number): DomainError {
   return new DomainError("CONFLICT", "Workflow draft revision is stale", { currentRevision });
+}
+
+function datasetRevisionConflict(currentRevision: number): DomainError {
+  return new DomainError("CONFLICT", "Dataset draft revision is stale", { currentRevision });
 }

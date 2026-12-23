@@ -1,6 +1,6 @@
 {
   "name": "@flits/contracts",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -19,6 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@flits/dataset": "workspace:*",
     "@flits/workflow": "workspace:*",
     "zod": "4.6.7"
   }

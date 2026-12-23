@@ -5,7 +5,7 @@ type ApiState = "checking" | "available" | "unavailable";
 const modules = [
   ["Applications", "Register sites, versions and target environments.", "API ready"],
   ["Workflows", "Author and publish versioned automation definitions.", "API ready"],
-  ["Datasets", "Manage reusable JSON, CSV, Excel and API-backed inputs.", "Planned"],
+  ["Datasets", "Manage reusable, immutable JSON input versions.", "API ready"],
   ["Runs", "Trigger executions and inspect live, historical and artifact data.", "Planned"],
 ] as const;
 
@@ -50,14 +50,14 @@ export function App() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">PHASE 3 WORKFLOW AUTHORING</p>
-            <h2>Describe reusable browser workflows.</h2>
+            <p className="eyebrow">PHASE 4 DATASET AUTHORING</p>
+            <h2>Version workflows and their input data.</h2>
             <p>
-              Generic JSON drafts can now be validated, revised and published as immutable versions
+              Reusable JSON data can now be validated, revised and published with immutable hashes
               through the observable control-plane API.
             </p>
           </div>
-          <div className="phase-badge">03</div>
+          <div className="phase-badge">04</div>
         </section>
 
         <section className="module-grid" aria-label="Product modules">

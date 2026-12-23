@@ -11,6 +11,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { WorkflowDefinition } from "@flits/workflow";
+import type { DatasetDefinition } from "@flits/dataset";
 
 export const organizations = pgTable(
   "organizations",
@@ -214,6 +215,64 @@ export const workflowVersions = pgTable(
   ],
 );
 
+export const datasets = pgTable(
+  "datasets",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    draftRevision: integer("draft_revision").notNull().default(1),
+    draftDefinition: jsonb("draft_definition").$type<DatasetDefinition>().notNull(),
+    currentVersion: integer("current_version"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("datasets_project_slug_unique").on(table.projectId, table.slug),
+    unique("datasets_scope_id_unique").on(table.organizationId, table.projectId, table.id),
+    index("datasets_scope_created_idx").on(
+      table.organizationId,
+      table.projectId,
+      table.createdAt,
+      table.id,
+    ),
+    foreignKey({
+      name: "datasets_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const datasetVersions = pgTable(
+  "dataset_versions",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    datasetId: uuid("dataset_id").notNull(),
+    version: integer("version").notNull(),
+    sourceRevision: integer("source_revision").notNull(),
+    definition: jsonb("definition").$type<DatasetDefinition>().notNull(),
+    contentHash: varchar("content_hash", { length: 64 }).notNull(),
+    rowCount: integer("row_count").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    publishedBy: varchar("published_by", { length: 255 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("dataset_versions_dataset_version_unique").on(table.datasetId, table.version),
+    foreignKey({
+      name: "dataset_versions_dataset_scope_fk",
+      columns: [table.organizationId, table.projectId, table.datasetId],
+      foreignColumns: [datasets.organizationId, datasets.projectId, datasets.id],
+    }).onDelete("restrict"),
+  ],
+);
+
 export const auditEvents = pgTable(
   "audit_events",
   {
@@ -248,5 +307,7 @@ export const schema = {
   environments,
   workflows,
   workflowVersions,
+  datasets,
+  datasetVersions,
   auditEvents,
 };

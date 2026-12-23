@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { openApiDocument, type ApiError, type HealthResponse } from "@flits/contracts";
-import { DomainError, type ControlPlaneService } from "@flits/domain";
+import { DomainError, type ControlPlaneService, type DatasetService } from "@flits/domain";
 import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@flits/observability";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
@@ -10,15 +10,17 @@ import { pinoHttp } from "pino-http";
 import { ZodError } from "zod";
 
 import { createControlPlaneRouter } from "./routes/control-plane.js";
+import { createDatasetRouter } from "./routes/datasets.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 
-const version = "0.3.0";
+const version = "0.4.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
   environment?: string;
   logLevel?: LogLevel;
   controlPlane?: ControlPlaneService;
+  datasets?: DatasetService;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -92,13 +94,16 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 3,
+      phase: 4,
     });
   });
 
   if (options.controlPlane) {
     app.use("/api/v1", createControlPlaneRouter(options.controlPlane));
     app.use("/api/v1", createWorkflowRouter(options.controlPlane));
+  }
+  if (options.datasets) {
+    app.use("/api/v1", createDatasetRouter(options.datasets));
   }
 
   app.use((_request, response) => {

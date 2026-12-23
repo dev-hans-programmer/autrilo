@@ -12,6 +12,7 @@ apps/
 packages/
   config/              Validated runtime configuration
   contracts/           Shared runtime and transport contracts
+  dataset/             Versioned JSON dataset schema and validation
   domain/              Storage-agnostic control-plane rules
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
@@ -57,6 +58,6 @@ pnpm build
 
 ## Current scope
 
-Phase 3 provides generic workflow authoring with validated JSON drafts, optimistic revision control and immutable published versions. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
+Phase 4 provides reusable JSON dataset authoring with bounded validation, optimistic revision control, canonical content hashes and immutable published versions. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
 
-Browser execution is not implemented yet. See [the Phase 3 architecture note](docs/architecture/phase-3-workflow-authoring.md) and [architecture decisions](docs/adr/).
+Browser execution is not implemented yet. See [the Phase 4 architecture note](docs/architecture/phase-4-dataset-authoring.md) and [architecture decisions](docs/adr/).

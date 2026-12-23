@@ -14,6 +14,8 @@ HTTP responses return `x-request-id`. API spans include `flits.request.id`. Appl
 
 Workflow authoring adds `workflow.validate` and `workflow.publish` spans. Publication audit events record both the source draft revision and generated immutable version, making a published definition traceable back to the request that created it.
 
+Dataset authoring adds `dataset.validate` and `dataset.publish` spans. Published audit records also carry row count, byte size and a canonical content hash so input drift can be distinguished from execution failures.
+
 Later execution phases will add `run_id`, `attempt_id`, `job_id`, `step_id` and `artifact_id` where relevant.
 
 ## Error and performance diagnosis

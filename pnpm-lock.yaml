@@ -294,6 +294,9 @@ importers:
 
   packages/contracts:
     dependencies:
+      '@flits/dataset':
+        specifier: workspace:*
+        version: link:../dataset
       '@flits/workflow':
         specifier: workspace:*
         version: link:../workflow
@@ -301,8 +304,17 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/dataset:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/domain:
     dependencies:
+      '@flits/dataset':
+        specifier: workspace:*
+        version: link:../dataset
       '@flits/workflow':
         specifier: workspace:*
         version: link:../workflow
@@ -333,6 +345,9 @@ importers:
 
   packages/persistence:
     dependencies:
+      '@flits/dataset':
+        specifier: workspace:*
+        version: link:../dataset
       '@flits/domain':
         specifier: workspace:*
         version: link:../domain
