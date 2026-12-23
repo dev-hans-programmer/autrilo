@@ -1,5 +1,6 @@
 import type {
   ApplicationRegistration,
+  ApplicationVersion,
   AuditEvent,
   ControlPlaneRepository,
   CreateDatasetRecord,
@@ -17,6 +18,12 @@ import type {
   PublishDatasetRecord,
   PublishWorkflowRecord,
   RegisterApplicationRecord,
+  Run,
+  RunCreation,
+  RunDispatch,
+  RunScope,
+  RunSnapshot,
+  CreateRunRecord,
   UpdateWorkflowDraftRecord,
   UpdateDatasetDraftRecord,
   Workflow,
@@ -37,6 +44,9 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
   readonly workflowVersions = new Map<string, WorkflowVersion>();
   readonly datasets = new Map<string, Dataset>();
   readonly datasetVersions = new Map<string, DatasetVersion>();
+  readonly runs = new Map<string, Run>();
+  readonly runSnapshots = new Map<string, RunSnapshot>();
+  readonly runOutbox = new Map<string, InMemoryOutboxEvent>();
   readonly auditEvents: AuditEvent[] = [];
 
   async createOrganization(record: CreateOrganizationRecord): Promise<Organization> {
@@ -123,6 +133,31 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
       return null;
     }
     return registration;
+  }
+
+  async getApplicationVersion(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    version: number;
+  }): Promise<ApplicationVersion | null> {
+    const registration = await this.getApplication(scope);
+    return registration?.version.version === scope.version ? registration.version : null;
+  }
+
+  async getEnvironment(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    environmentId: string;
+  }): Promise<Environment | null> {
+    const environment = this.environments.get(scope.environmentId);
+    return environment &&
+      environment.organizationId === scope.organizationId &&
+      environment.projectId === scope.projectId &&
+      environment.applicationId === scope.applicationId
+      ? environment
+      : null;
   }
 
   async listApplications(scope: {
@@ -359,6 +394,134 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
       .slice(0, scope.limit);
   }
 
+  async createRun(record: CreateRunRecord): Promise<RunCreation> {
+    const existing = [...this.runs.values()].find(
+      (run) =>
+        run.projectId === record.run.projectId && run.idempotencyKey === record.run.idempotencyKey,
+    );
+    if (existing) {
+      if (existing.requestHash !== record.run.requestHash) {
+        throw new DomainError("CONFLICT", "Idempotency key was already used for another request");
+      }
+      return {
+        run: existing,
+        snapshot: this.runSnapshots.get(existing.id)!,
+        created: false,
+      };
+    }
+    const project = this.projects.get(record.run.projectId);
+    if (!project || project.organizationId !== record.run.organizationId) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Project not found");
+    }
+    this.runs.set(record.run.id, record.run);
+    this.runSnapshots.set(record.run.id, record.snapshot);
+    this.runOutbox.set(record.outboxId, {
+      id: record.outboxId,
+      organizationId: record.run.organizationId,
+      projectId: record.run.projectId,
+      runId: record.run.id,
+      status: "pending",
+      attempts: 0,
+      availableAt: record.run.createdAt,
+      lastError: null,
+    });
+    this.auditEvents.push(record.auditEvent);
+    return { run: record.run, snapshot: record.snapshot, created: true };
+  }
+
+  async getRun(scope: RunScope & { runId: string }): Promise<RunCreation | null> {
+    const run = this.runs.get(scope.runId);
+    if (!run || run.organizationId !== scope.organizationId || run.projectId !== scope.projectId) {
+      return null;
+    }
+    return { run, snapshot: this.runSnapshots.get(run.id)!, created: false };
+  }
+
+  async listRuns(
+    scope: RunScope & {
+      limit: number;
+      cursor?: { createdAt: string; id: string } | undefined;
+    },
+  ): Promise<Run[]> {
+    return [...this.runs.values()]
+      .filter(
+        (run) =>
+          run.organizationId === scope.organizationId &&
+          run.projectId === scope.projectId &&
+          (!scope.cursor || compareApplication(run, scope.cursor) > 0),
+      )
+      .sort(compareApplication)
+      .slice(0, scope.limit);
+  }
+
+  async listPendingRunDispatches(limit: number): Promise<RunDispatch[]> {
+    const timestamp = new Date().toISOString();
+    return [...this.runOutbox.values()]
+      .filter((event) => event.status === "pending" && event.availableAt <= timestamp)
+      .slice(0, limit)
+      .map((event) => ({
+        outboxId: event.id,
+        runId: event.runId,
+        organizationId: event.organizationId,
+        projectId: event.projectId,
+        attempt: event.attempts + 1,
+      }));
+  }
+
+  async markRunDispatched(input: {
+    outboxId: string;
+    runId: string;
+    queueJobId: string;
+    dispatchedAt: string;
+  }): Promise<void> {
+    const outbox = this.runOutbox.get(input.outboxId);
+    if (outbox) this.runOutbox.set(input.outboxId, { ...outbox, status: "processed" });
+    const run = this.runs.get(input.runId);
+    if (run) {
+      this.runs.set(run.id, {
+        ...run,
+        queueJobId: input.queueJobId,
+        ...(run.status === "pending" ? { status: "queued", queuedAt: input.dispatchedAt } : {}),
+      });
+    }
+  }
+
+  async markRunDispatchFailed(input: {
+    outboxId: string;
+    error: string;
+    attemptedAt: string;
+  }): Promise<void> {
+    const event = this.runOutbox.get(input.outboxId);
+    if (!event) return;
+    const attempts = event.attempts + 1;
+    this.runOutbox.set(event.id, {
+      ...event,
+      attempts,
+      lastError: input.error,
+      availableAt: new Date(Date.parse(input.attemptedAt) + retryDelay(attempts)).toISOString(),
+    });
+  }
+
+  async markRunAccepted(input: {
+    runId: string;
+    workerId: string;
+    acceptedAt: string;
+  }): Promise<Run | null> {
+    const run = this.runs.get(input.runId);
+    if (!run) return null;
+    if (run.status === "pending" || run.status === "queued") {
+      const updated: Run = {
+        ...run,
+        status: "accepted",
+        workerId: input.workerId,
+        acceptedAt: input.acceptedAt,
+      };
+      this.runs.set(run.id, updated);
+      return updated;
+    }
+    return run;
+  }
+
   async isReady(): Promise<boolean> {
     return true;
   }
@@ -402,4 +565,19 @@ function revisionConflict(currentRevision: number): DomainError {
 
 function datasetRevisionConflict(currentRevision: number): DomainError {
   return new DomainError("CONFLICT", "Dataset draft revision is stale", { currentRevision });
+}
+
+interface InMemoryOutboxEvent {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  runId: string;
+  status: "pending" | "processed";
+  attempts: number;
+  availableAt: string;
+  lastError: string | null;
+}
+
+function retryDelay(attempts: number): number {
+  return Math.min(60_000, 1_000 * 2 ** Math.min(attempts - 1, 6));
 }

@@ -16,6 +16,7 @@ packages/
   domain/              Storage-agnostic control-plane rules
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
+  queue/               BullMQ run dispatch adapter and worker contract
   workflow/            Generic versioned workflow language and validation
 infra/                 Local PostgreSQL, Redis, MinIO and OTLP collector
 docs/                  Architecture decisions and operating conventions
@@ -58,6 +59,6 @@ pnpm build
 
 ## Current scope
 
-Phase 4 provides reusable JSON dataset authoring with bounded validation, optimistic revision control, canonical content hashes and immutable published versions. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
+Phase 5 provides idempotent run submission, immutable execution manifests, transactional outbox delivery and BullMQ worker acceptance. The Express API publishes its contract at `GET /api/v1/openapi.json`; run state and mutation audit events are durable in PostgreSQL.
 
-Browser execution is not implemented yet. See [the Phase 4 architecture note](docs/architecture/phase-4-dataset-authoring.md) and [architecture decisions](docs/adr/).
+Browser execution and artifacts begin in Phase 6. See [the Phase 5 architecture note](docs/architecture/phase-5-run-orchestration.md) and [architecture decisions](docs/adr/).

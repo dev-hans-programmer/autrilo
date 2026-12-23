@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { openApiDocument, type ApiError, type HealthResponse } from "@flits/contracts";
-import { DomainError, type ControlPlaneService, type DatasetService } from "@flits/domain";
+import {
+  DomainError,
+  type ControlPlaneService,
+  type DatasetService,
+  type RunOutboxDispatcher,
+  type RunService,
+} from "@flits/domain";
 import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@flits/observability";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
@@ -11,9 +17,10 @@ import { ZodError } from "zod";
 
 import { createControlPlaneRouter } from "./routes/control-plane.js";
 import { createDatasetRouter } from "./routes/datasets.js";
+import { createRunRouter } from "./routes/runs.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 
-const version = "0.4.0";
+const version = "0.5.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
@@ -21,6 +28,8 @@ export interface AppOptions {
   logLevel?: LogLevel;
   controlPlane?: ControlPlaneService;
   datasets?: DatasetService;
+  runs?: RunService;
+  runOutbox?: RunOutboxDispatcher;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -65,12 +74,17 @@ export function createApp(options: AppOptions = {}): Express {
   });
 
   app.get("/api/v1/health/ready", async (request, response) => {
+    const [databaseReady, queueReady] = await Promise.all([
+      options.controlPlane?.isReady(),
+      options.runOutbox?.isReady(),
+    ]);
     const database = options.controlPlane
-      ? (await options.controlPlane.isReady())
+      ? databaseReady
         ? "ok"
         : "unavailable"
       : "not_configured";
-    const status = database === "unavailable" ? "degraded" : "ok";
+    const queue = options.runOutbox ? (queueReady ? "ok" : "unavailable") : "not_configured";
+    const status = database === "unavailable" || queue === "unavailable" ? "degraded" : "ok";
     const payload: HealthResponse = {
       status,
       service: "api",
@@ -79,7 +93,7 @@ export function createApp(options: AppOptions = {}): Express {
       requestId: String(request.id),
       checks: {
         database,
-        queue: "not_configured",
+        queue,
       },
     };
 
@@ -94,7 +108,7 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 4,
+      phase: 5,
     });
   });
 
@@ -104,6 +118,9 @@ export function createApp(options: AppOptions = {}): Express {
   }
   if (options.datasets) {
     app.use("/api/v1", createDatasetRouter(options.datasets));
+  }
+  if (options.runs && options.runOutbox) {
+    app.use("/api/v1", createRunRouter(options.runs, options.runOutbox));
   }
 
   app.use((_request, response) => {

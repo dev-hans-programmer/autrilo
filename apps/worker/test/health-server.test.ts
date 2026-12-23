@@ -36,6 +36,25 @@ describe("worker health server", () => {
       error: { code: "RESOURCE_NOT_FOUND" },
     });
   });
+
+  it("reports dependency readiness and uses 503 for unavailable dependencies", async () => {
+    const port = await findAvailablePort();
+    const server = startHealthServer({
+      host: "127.0.0.1",
+      port,
+      readiness: async () => ({ database: "ok", queue: "unavailable" }),
+    });
+    activeServers.push(server);
+
+    const response = await fetch(`http://127.0.0.1:${port}/health/ready`);
+    const payload = healthResponseSchema.parse(await response.json());
+
+    expect(response.status).toBe(503);
+    expect(payload).toMatchObject({
+      status: "degraded",
+      checks: { database: "ok", queue: "unavailable" },
+    });
+  });
 });
 
 async function findAvailablePort(): Promise<number> {

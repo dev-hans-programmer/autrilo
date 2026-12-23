@@ -6,7 +6,7 @@ const modules = [
   ["Applications", "Register sites, versions and target environments.", "API ready"],
   ["Workflows", "Author and publish versioned automation definitions.", "API ready"],
   ["Datasets", "Manage reusable, immutable JSON input versions.", "API ready"],
-  ["Runs", "Trigger executions and inspect live, historical and artifact data.", "Planned"],
+  ["Runs", "Trigger immutable executions and inspect their dispatch status.", "API ready"],
 ] as const;
 
 export function App() {
@@ -50,14 +50,14 @@ export function App() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">PHASE 4 DATASET AUTHORING</p>
-            <h2>Version workflows and their input data.</h2>
+            <p className="eyebrow">PHASE 5 RUN ORCHESTRATION</p>
+            <h2>Dispatch reproducible automation runs.</h2>
             <p>
-              Reusable JSON data can now be validated, revised and published with immutable hashes
-              through the observable control-plane API.
+              Published workflows and datasets are captured in immutable run snapshots, then
+              dispatched reliably to observable workers.
             </p>
           </div>
-          <div className="phase-badge">04</div>
+          <div className="phase-badge">05</div>
         </section>
 
         <section className="module-grid" aria-label="Product modules">

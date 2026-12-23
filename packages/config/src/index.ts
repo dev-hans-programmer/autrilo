@@ -19,12 +19,15 @@ const commonEnvironmentSchema = z.object({
 const apiEnvironmentSchema = commonEnvironmentSchema.extend({
   API_HOST: z.string().default("127.0.0.1"),
   API_PORT: z.coerce.number().int().positive().max(65_535).default(3000),
+  RUN_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(250).default(1_000),
+  RUN_DISPATCH_BATCH_SIZE: z.coerce.number().int().positive().max(1_000).default(50),
 });
 
 const workerEnvironmentSchema = commonEnvironmentSchema.extend({
   WORKER_HEALTH_HOST: z.string().default("127.0.0.1"),
   WORKER_HEALTH_PORT: z.coerce.number().int().positive().max(65_535).default(3001),
   WORKER_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().positive().default(10_000),
+  WORKER_RUN_CONCURRENCY: z.coerce.number().int().positive().max(100).default(2),
 });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
@@ -44,6 +47,8 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     telemetryEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
     host: parsed.API_HOST,
     port: parsed.API_PORT,
+    runDispatchIntervalMs: parsed.RUN_DISPATCH_INTERVAL_MS,
+    runDispatchBatchSize: parsed.RUN_DISPATCH_BATCH_SIZE,
   } as const;
 }
 
@@ -62,5 +67,6 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     healthHost: parsed.WORKER_HEALTH_HOST,
     healthPort: parsed.WORKER_HEALTH_PORT,
     heartbeatIntervalMs: parsed.WORKER_HEARTBEAT_INTERVAL_MS,
+    runConcurrency: parsed.WORKER_RUN_CONCURRENCY,
   } as const;
 }

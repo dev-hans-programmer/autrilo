@@ -1,6 +1,7 @@
 import type {
   ApplicationCursor,
   ApplicationRegistration,
+  ApplicationVersion,
   AuditEvent,
   Environment,
   Organization,
@@ -75,6 +76,18 @@ export interface ControlPlaneRepository {
     projectId: string;
     applicationId: string;
   }): Promise<ApplicationRegistration | null>;
+  getApplicationVersion(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    version: number;
+  }): Promise<ApplicationVersion | null>;
+  getEnvironment(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    environmentId: string;
+  }): Promise<Environment | null>;
   listApplications(scope: {
     organizationId: string;
     projectId: string;

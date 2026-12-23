@@ -18,6 +18,12 @@ import type {
   PublishDatasetRecord,
   PublishWorkflowRecord,
   RegisterApplicationRecord,
+  Run,
+  RunCreation,
+  RunDispatch,
+  RunScope,
+  RunSnapshot,
+  CreateRunRecord,
   UpdateWorkflowDraftRecord,
   UpdateDatasetDraftRecord,
   Workflow,
@@ -28,7 +34,7 @@ import type {
   CreateWorkflowRecord,
 } from "@flits/domain";
 import { DomainError } from "@flits/domain";
-import { and, asc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -40,7 +46,10 @@ import {
   datasetVersions,
   environments,
   organizations,
+  outboxEvents,
   projects,
+  runs,
+  runSnapshots,
   schema,
   workflows,
   workflowVersions,
@@ -177,6 +186,48 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
           version: fromVersionRow(rows[0].version),
         }
       : null;
+  }
+
+  async getApplicationVersion(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    version: number;
+  }): Promise<ApplicationVersion | null> {
+    const rows = await this.database
+      .select()
+      .from(applicationVersions)
+      .where(
+        and(
+          eq(applicationVersions.organizationId, scope.organizationId),
+          eq(applicationVersions.projectId, scope.projectId),
+          eq(applicationVersions.applicationId, scope.applicationId),
+          eq(applicationVersions.version, scope.version),
+        ),
+      )
+      .limit(1);
+    return rows[0] ? fromVersionRow(rows[0]) : null;
+  }
+
+  async getEnvironment(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    environmentId: string;
+  }): Promise<Environment | null> {
+    const rows = await this.database
+      .select()
+      .from(environments)
+      .where(
+        and(
+          eq(environments.organizationId, scope.organizationId),
+          eq(environments.projectId, scope.projectId),
+          eq(environments.applicationId, scope.applicationId),
+          eq(environments.id, scope.environmentId),
+        ),
+      )
+      .limit(1);
+    return rows[0] ? fromEnvironmentRow(rows[0]) : null;
   }
 
   async listApplications(scope: {
@@ -601,6 +652,201 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     return rows.map(fromDatasetRow);
   }
 
+  async createRun(record: CreateRunRecord): Promise<RunCreation> {
+    try {
+      return await this.database.transaction(async (transaction) => {
+        const inserted = await transaction
+          .insert(runs)
+          .values(toRunRow(record.run))
+          .onConflictDoNothing({ target: [runs.projectId, runs.idempotencyKey] })
+          .returning();
+        if (!inserted[0]) {
+          const existing = await transaction
+            .select()
+            .from(runs)
+            .where(
+              and(
+                eq(runs.projectId, record.run.projectId),
+                eq(runs.idempotencyKey, record.run.idempotencyKey),
+              ),
+            )
+            .limit(1);
+          if (!existing[0]) throw new Error("Idempotent run disappeared");
+          const run = fromRunRow(existing[0]);
+          if (run.requestHash !== record.run.requestHash) {
+            throw new DomainError(
+              "CONFLICT",
+              "Idempotency key was already used for another request",
+            );
+          }
+          const snapshots = await transaction
+            .select()
+            .from(runSnapshots)
+            .where(eq(runSnapshots.runId, run.id))
+            .limit(1);
+          if (!snapshots[0]) throw new Error("Run snapshot is missing");
+          return { run, snapshot: fromRunSnapshotRow(snapshots[0]), created: false };
+        }
+        await transaction.insert(runSnapshots).values(toRunSnapshotRow(record.snapshot));
+        await transaction.insert(outboxEvents).values({
+          id: record.outboxId,
+          organizationId: record.run.organizationId,
+          projectId: record.run.projectId,
+          runId: record.run.id,
+          eventType: "run.dispatch.requested",
+          status: "pending",
+          attempts: 0,
+          availableAt: new Date(record.run.createdAt),
+          createdAt: new Date(record.run.createdAt),
+        });
+        await transaction.insert(auditEvents).values(toAuditRow(record.auditEvent));
+        return { run: record.run, snapshot: record.snapshot, created: true };
+      });
+    } catch (error) {
+      throw mapDatabaseError(error, "Run idempotency key already exists");
+    }
+  }
+
+  async getRun(scope: RunScope & { runId: string }): Promise<RunCreation | null> {
+    const rows = await this.database
+      .select({ run: runs, snapshot: runSnapshots })
+      .from(runs)
+      .innerJoin(runSnapshots, eq(runSnapshots.runId, runs.id))
+      .where(
+        and(
+          eq(runs.id, scope.runId),
+          eq(runs.organizationId, scope.organizationId),
+          eq(runs.projectId, scope.projectId),
+        ),
+      )
+      .limit(1);
+    return rows[0]
+      ? {
+          run: fromRunRow(rows[0].run),
+          snapshot: fromRunSnapshotRow(rows[0].snapshot),
+          created: false,
+        }
+      : null;
+  }
+
+  async listRuns(
+    scope: RunScope & {
+      limit: number;
+      cursor?: { createdAt: string; id: string } | undefined;
+    },
+  ): Promise<Run[]> {
+    const cursorCondition = scope.cursor
+      ? or(
+          gt(runs.createdAt, new Date(scope.cursor.createdAt)),
+          and(eq(runs.createdAt, new Date(scope.cursor.createdAt)), gt(runs.id, scope.cursor.id)),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(runs)
+      .where(
+        and(
+          eq(runs.organizationId, scope.organizationId),
+          eq(runs.projectId, scope.projectId),
+          cursorCondition,
+        ),
+      )
+      .orderBy(asc(runs.createdAt), asc(runs.id))
+      .limit(scope.limit);
+    return rows.map(fromRunRow);
+  }
+
+  async listPendingRunDispatches(limit: number): Promise<RunDispatch[]> {
+    const rows = await this.database
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.eventType, "run.dispatch.requested"),
+          eq(outboxEvents.status, "pending"),
+          lte(outboxEvents.availableAt, new Date()),
+        ),
+      )
+      .orderBy(asc(outboxEvents.createdAt))
+      .limit(limit);
+    return rows.map((row) => ({
+      outboxId: row.id,
+      runId: row.runId,
+      organizationId: row.organizationId,
+      projectId: row.projectId,
+      attempt: row.attempts + 1,
+    }));
+  }
+
+  async markRunDispatched(input: {
+    outboxId: string;
+    runId: string;
+    queueJobId: string;
+    dispatchedAt: string;
+  }): Promise<void> {
+    const timestamp = new Date(input.dispatchedAt);
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .update(outboxEvents)
+        .set({
+          status: "processed",
+          attempts: sql`${outboxEvents.attempts} + 1`,
+          lastAttemptAt: timestamp,
+          processedAt: timestamp,
+          lastError: null,
+        })
+        .where(eq(outboxEvents.id, input.outboxId));
+      await transaction
+        .update(runs)
+        .set({
+          queueJobId: input.queueJobId,
+          status: sql`case when ${runs.status} = 'pending' then 'queued' else ${runs.status} end`,
+          queuedAt: sql`case when ${runs.status} = 'pending' then ${timestamp} else ${runs.queuedAt} end`,
+        })
+        .where(eq(runs.id, input.runId));
+    });
+  }
+
+  async markRunDispatchFailed(input: {
+    outboxId: string;
+    error: string;
+    attemptedAt: string;
+  }): Promise<void> {
+    const attemptedAt = new Date(input.attemptedAt);
+    await this.database
+      .update(outboxEvents)
+      .set({
+        attempts: sql`${outboxEvents.attempts} + 1`,
+        lastAttemptAt: attemptedAt,
+        lastError: input.error,
+        availableAt: new Date(attemptedAt.getTime() + 5_000),
+      })
+      .where(eq(outboxEvents.id, input.outboxId));
+  }
+
+  async markRunAccepted(input: {
+    runId: string;
+    workerId: string;
+    acceptedAt: string;
+  }): Promise<Run | null> {
+    const updated = await this.database
+      .update(runs)
+      .set({
+        status: "accepted",
+        workerId: input.workerId,
+        acceptedAt: new Date(input.acceptedAt),
+      })
+      .where(and(eq(runs.id, input.runId), inArray(runs.status, ["pending", "queued"])))
+      .returning();
+    if (updated[0]) return fromRunRow(updated[0]);
+    const existing = await this.database
+      .select()
+      .from(runs)
+      .where(eq(runs.id, input.runId))
+      .limit(1);
+    return existing[0] ? fromRunRow(existing[0]) : null;
+  }
+
   async isReady(): Promise<boolean> {
     try {
       await this.database.execute(sql`select 1`);
@@ -669,6 +915,21 @@ function toDatasetVersionRow(value: DatasetVersion) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
 
+function toRunRow(value: Run) {
+  return {
+    ...value,
+    createdAt: new Date(value.createdAt),
+    queuedAt: value.queuedAt ? new Date(value.queuedAt) : null,
+    acceptedAt: value.acceptedAt ? new Date(value.acceptedAt) : null,
+    startedAt: value.startedAt ? new Date(value.startedAt) : null,
+    finishedAt: value.finishedAt ? new Date(value.finishedAt) : null,
+  };
+}
+
+function toRunSnapshotRow(value: RunSnapshot) {
+  return { ...value, createdAt: new Date(value.createdAt) };
+}
+
 function toAuditRow(value: RegisterApplicationRecord["auditEvent"]) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
@@ -683,6 +944,14 @@ function fromApplicationRow(value: typeof applications.$inferSelect): Applicatio
 
 function fromVersionRow(value: typeof applicationVersions.$inferSelect): ApplicationVersion {
   return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
+function fromEnvironmentRow(value: typeof environments.$inferSelect): Environment {
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+  };
 }
 
 function fromWorkflowRow(value: typeof workflows.$inferSelect): Workflow {
@@ -708,6 +977,22 @@ function fromDatasetRow(value: typeof datasets.$inferSelect): Dataset {
 }
 
 function fromDatasetVersionRow(value: typeof datasetVersions.$inferSelect): DatasetVersion {
+  return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
+function fromRunRow(value: typeof runs.$inferSelect): Run {
+  return {
+    ...value,
+    status: value.status as Run["status"],
+    createdAt: value.createdAt.toISOString(),
+    queuedAt: value.queuedAt?.toISOString() ?? null,
+    acceptedAt: value.acceptedAt?.toISOString() ?? null,
+    startedAt: value.startedAt?.toISOString() ?? null,
+    finishedAt: value.finishedAt?.toISOString() ?? null,
+  };
+}
+
+function fromRunSnapshotRow(value: typeof runSnapshots.$inferSelect): RunSnapshot {
   return { ...value, createdAt: value.createdAt.toISOString() };
 }
 

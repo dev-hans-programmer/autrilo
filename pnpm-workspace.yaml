@@ -4,6 +4,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+  msgpackr-extract: false
   protobufjs: true
 
 minimumReleaseAge: 1440

@@ -4,4 +4,7 @@ export * from "./dataset-service.js";
 export * from "./entities.js";
 export * from "./errors.js";
 export * from "./repository.js";
+export * from "./run-entities.js";
+export * from "./run-repository.js";
+export * from "./run-service.js";
 export * from "./service.js";

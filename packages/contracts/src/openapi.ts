@@ -32,6 +32,14 @@ import {
   workflowSchema,
   workflowVersionSchema,
 } from "./workflows.js";
+import {
+  runCreationSchema,
+  runListResponseSchema,
+  runManifestSchema,
+  runSchema,
+  runSnapshotSchema,
+  triggerRunRequestSchema,
+} from "./runs.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -58,6 +66,14 @@ const projectId = pathParameter("projectId");
 const applicationId = pathParameter("applicationId");
 const workflowId = pathParameter("workflowId");
 const datasetId = pathParameter("datasetId");
+const runId = pathParameter("runId");
+const idempotencyHeader = {
+  name: "Idempotency-Key",
+  in: "header",
+  required: true,
+  schema: { type: "string", minLength: 1, maxLength: 200 },
+  description: "A caller-generated key that makes run submission safe to retry.",
+} as const;
 const versionParameter = {
   name: "version",
   in: "path",
@@ -69,8 +85,8 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.4.0",
-    description: "Tenant-scoped application, workflow and dataset authoring.",
+    version: "0.5.0",
+    description: "Tenant-scoped authoring and asynchronous automation run orchestration.",
   },
   servers: [{ url: "/api/v1" }],
   paths: {
@@ -308,6 +324,44 @@ export const openApiDocument = {
           },
         },
       },
+    "/organizations/{organizationId}/projects/{projectId}/runs": {
+      get: {
+        operationId: "listRuns",
+        tags: ["Runs"],
+        parameters: [
+          organizationId,
+          projectId,
+          queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          queryParameter("cursor", { type: "string" }),
+        ],
+        responses: {
+          "200": response("Run page", "RunListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
+      post: {
+        operationId: "triggerRun",
+        tags: ["Runs"],
+        parameters: [actorHeader, idempotencyHeader, organizationId, projectId],
+        requestBody: requestBody("TriggerRunRequest"),
+        responses: {
+          "200": response("Existing idempotent run", "RunCreation"),
+          "202": response("Run accepted for dispatch", "RunCreation"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
+    "/organizations/{organizationId}/projects/{projectId}/runs/{runId}": {
+      get: {
+        operationId: "getRun",
+        tags: ["Runs"],
+        parameters: [organizationId, projectId, runId],
+        responses: {
+          "200": response("Run and immutable execution snapshot", "RunCreation"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
   },
   components: {
     schemas: {
@@ -337,6 +391,12 @@ export const openApiDocument = {
       DatasetVersion: schema(datasetVersionSchema),
       DatasetPublication: schema(datasetPublicationSchema),
       DatasetListResponse: schema(datasetListResponseSchema),
+      TriggerRunRequest: schema(triggerRunRequestSchema),
+      Run: schema(runSchema),
+      RunManifest: schema(runManifestSchema),
+      RunSnapshot: schema(runSnapshotSchema),
+      RunCreation: schema(runCreationSchema),
+      RunListResponse: schema(runListResponseSchema),
     },
   },
 } as const;

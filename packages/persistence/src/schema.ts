@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { WorkflowDefinition } from "@flits/workflow";
 import type { DatasetDefinition } from "@flits/dataset";
+import type { RunManifest } from "@flits/domain";
 
 export const organizations = pgTable(
   "organizations",
@@ -273,6 +274,95 @@ export const datasetVersions = pgTable(
   ],
 );
 
+export const runs = pgTable(
+  "runs",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    environmentId: uuid("environment_id").notNull(),
+    workflowId: uuid("workflow_id").notNull(),
+    workflowVersion: integer("workflow_version").notNull(),
+    datasetId: uuid("dataset_id"),
+    datasetVersion: integer("dataset_version"),
+    status: varchar("status", { length: 32 }).notNull(),
+    idempotencyKey: varchar("idempotency_key", { length: 200 }).notNull(),
+    requestHash: varchar("request_hash", { length: 64 }).notNull(),
+    requestedBy: varchar("requested_by", { length: 255 }).notNull(),
+    queueJobId: varchar("queue_job_id", { length: 255 }),
+    workerId: varchar("worker_id", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    queuedAt: timestamp("queued_at", { withTimezone: true, mode: "date" }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "date" }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    unique("runs_scope_id_unique").on(table.organizationId, table.projectId, table.id),
+    uniqueIndex("runs_project_idempotency_unique").on(table.projectId, table.idempotencyKey),
+    index("runs_scope_created_idx").on(
+      table.organizationId,
+      table.projectId,
+      table.createdAt,
+      table.id,
+    ),
+    foreignKey({
+      name: "runs_project_scope_fk",
+      columns: [table.organizationId, table.projectId],
+      foreignColumns: [projects.organizationId, projects.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const runSnapshots = pgTable(
+  "run_snapshots",
+  {
+    id: uuid("id").primaryKey(),
+    runId: uuid("run_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    manifest: jsonb("manifest").$type<RunManifest>().notNull(),
+    manifestHash: varchar("manifest_hash", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("run_snapshots_run_unique").on(table.runId),
+    foreignKey({
+      name: "run_snapshots_run_scope_fk",
+      columns: [table.organizationId, table.projectId, table.runId],
+      foreignColumns: [runs.organizationId, runs.projectId, runs.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const outboxEvents = pgTable(
+  "outbox_events",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    eventType: varchar("event_type", { length: 120 }).notNull(),
+    status: varchar("status", { length: 32 }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
+    processedAt: timestamp("processed_at", { withTimezone: true, mode: "date" }),
+    lastError: varchar("last_error", { length: 1_000 }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("outbox_run_dispatch_unique").on(table.runId, table.eventType),
+    index("outbox_pending_available_idx").on(table.status, table.availableAt, table.createdAt),
+    foreignKey({
+      name: "outbox_run_scope_fk",
+      columns: [table.organizationId, table.projectId, table.runId],
+      foreignColumns: [runs.organizationId, runs.projectId, runs.id],
+    }).onDelete("restrict"),
+  ],
+);
+
 export const auditEvents = pgTable(
   "audit_events",
   {
@@ -309,5 +399,8 @@ export const schema = {
   workflowVersions,
   datasets,
   datasetVersions,
+  runs,
+  runSnapshots,
+  outboxEvents,
   auditEvents,
 };

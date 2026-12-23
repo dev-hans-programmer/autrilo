@@ -16,7 +16,9 @@ Workflow authoring adds `workflow.validate` and `workflow.publish` spans. Public
 
 Dataset authoring adds `dataset.validate` and `dataset.publish` spans. Published audit records also carry row count, byte size and a canonical content hash so input drift can be distinguished from execution failures.
 
-Later execution phases will add `run_id`, `attempt_id`, `job_id`, `step_id` and `artifact_id` where relevant.
+Run orchestration adds a `run.trigger` API span and a `run.accept` worker span. They carry tenant, run, job and worker identifiers. Structured `run.outbox.*`, `run.accepted`, `run.job.failed` and `run.worker.error` events make the database-to-queue boundary diagnosable. Run IDs and job IDs remain in traces and logs, not metric labels.
+
+Later execution phases will add `attempt_id`, `step_id` and `artifact_id` where relevant.
 
 ## Error and performance diagnosis
 
