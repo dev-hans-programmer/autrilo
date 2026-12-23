@@ -3,11 +3,18 @@ import { randomUUID } from "node:crypto";
 import type {
   RecorderEvent,
   RecorderEventType,
+  RecordedStep,
   RecorderSession,
   RecorderViewport,
 } from "@flits/contracts";
 
-import type { RecorderBrowser, RecorderBrowserFactory } from "./browser.js";
+import type {
+  BrowserActionSnapshot,
+  BrowserFrameContext,
+  RecorderBrowser,
+  RecorderBrowserFactory,
+} from "./browser.js";
+import { createRecordedTarget, recordedStepDescription } from "./locator-engine.js";
 import { isRecorderUrlAllowed, normalizeRecorderOrigin, safeRecorderOrigin } from "./policy.js";
 
 export interface RecorderScope {
@@ -36,6 +43,7 @@ export interface RecorderSessionManager {
   stop(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   subscribe(sessionId: string, listener: RecorderEventListener): () => void;
   events(sessionId: string): RecorderEvent[];
+  steps(sessionId: string): RecordedStep[];
   close(): Promise<void>;
 }
 
@@ -54,13 +62,32 @@ interface ManagedSession {
   allowedOrigins: Set<string>;
   browser?: RecorderBrowser | undefined;
   events: RecorderEvent[];
+  steps: RecordedStep[];
   listeners: Set<RecorderEventListener>;
+  activeFrame: BrowserFrameContext;
+  lastCoalescedAction?: { key: string; at: number } | undefined;
 }
 
 export interface RecorderSessionOptions {
   defaultTimeoutMs: number;
   sessionTtlMs: number;
   maxSessions: number;
+  observe?: ((observation: RecorderObservation) => void) | undefined;
+}
+
+export interface RecorderObservation {
+  eventType: RecorderEventType;
+  sessionId: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  status: RecorderSession["status"];
+  actionType?: RecordedStep["type"] | undefined;
+  locatorConfidence?: "high" | "medium" | "low" | undefined;
+  locatorSource?: string | undefined;
+  pageId?: string | undefined;
+  isMainFrame?: boolean | undefined;
+  captureLagMs?: number | undefined;
 }
 
 export class RecorderSessionService implements RecorderSessionManager {
@@ -110,7 +137,14 @@ export class RecorderSessionService implements RecorderSessionManager {
       },
       allowedOrigins,
       events: [],
+      steps: [],
       listeners: new Set(),
+      activeFrame: {
+        pageId: "page-1",
+        url: input.startUrl,
+        name: "",
+        isMainFrame: true,
+      },
     };
     this.sessions.set(id, managed);
     this.publish(managed, "session.created", { startUrl: input.startUrl });
@@ -121,23 +155,30 @@ export class RecorderSessionService implements RecorderSessionManager {
         defaultTimeoutMs: this.options.defaultTimeoutMs,
       });
       managed.browser = browser;
-      browser.onNavigated((url) => {
-        if (!isRecorderUrlAllowed(url, managed.allowedOrigins)) {
+      browser.onNavigated((navigation) => {
+        if (!isRecorderUrlAllowed(navigation.url, managed.allowedOrigins)) {
           void this.fail(
             managed,
-            `Navigation to non-registered origin was blocked: ${safeRecorderOrigin(url)}`,
+            `Navigation to non-registered origin was blocked: ${safeRecorderOrigin(navigation.url)}`,
           );
           return;
         }
-        this.update(managed, { currentUrl: url });
-        this.publish(managed, "browser.navigated", { url });
+        managed.activeFrame = navigation;
+        this.update(managed, { currentUrl: navigation.url });
+        this.publish(managed, "browser.navigated", {
+          url: navigation.url,
+          pageId: navigation.pageId,
+        });
+        this.recordGoto(managed, navigation.url);
       });
+      browser.onAction((action) => this.recordAction(managed, action));
       browser.onClosed(() => {
         if (isActive(managed.value.status)) void this.finish(managed, "session.stopped");
       });
       await browser.navigate(input.startUrl);
       this.update(managed, { status: "recording", currentUrl: browser.currentUrl() });
       this.publish(managed, "browser.ready", { url: browser.currentUrl() });
+      this.recordGoto(managed, browser.currentUrl());
       return managed.value;
     } catch (error) {
       await this.fail(
@@ -220,6 +261,10 @@ export class RecorderSessionService implements RecorderSessionManager {
     return [...(this.sessions.get(sessionId)?.events ?? [])];
   }
 
+  steps(sessionId: string): RecordedStep[] {
+    return [...(this.sessions.get(sessionId)?.steps ?? [])];
+  }
+
   async close(): Promise<void> {
     clearInterval(this.expiryTimer);
     await Promise.all(
@@ -243,6 +288,7 @@ export class RecorderSessionService implements RecorderSessionManager {
     managed: ManagedSession,
     type: RecorderEventType,
     data: Record<string, unknown> = {},
+    step?: RecordedStep,
   ) {
     const event: RecorderEvent = {
       sequence: managed.events.length + 1,
@@ -250,9 +296,101 @@ export class RecorderSessionService implements RecorderSessionManager {
       type,
       timestamp: new Date().toISOString(),
       data,
+      ...(step ? { step } : {}),
     };
     managed.events.push(event);
+    this.observe(managed, event);
     for (const listener of managed.listeners) listener(event);
+  }
+
+  private observe(managed: ManagedSession, event: RecorderEvent) {
+    if (!this.options.observe) return;
+    const captureLagMs = event.step
+      ? Math.max(0, Date.parse(event.timestamp) - Date.parse(event.step.recordedAt))
+      : undefined;
+    try {
+      this.options.observe({
+        eventType: event.type,
+        sessionId: managed.value.id,
+        organizationId: managed.value.organizationId,
+        projectId: managed.value.projectId,
+        applicationId: managed.value.applicationId,
+        status: managed.value.status,
+        ...(event.step
+          ? {
+              actionType: event.step.type,
+              pageId: event.step.frame.pageId,
+              isMainFrame: event.step.frame.isMainFrame,
+              ...(captureLagMs === undefined ? {} : { captureLagMs }),
+              ...(event.step.target
+                ? {
+                    locatorConfidence: event.step.target.confidence,
+                    locatorSource: event.step.target.candidates[0]?.source,
+                  }
+                : {}),
+            }
+          : {}),
+      });
+    } catch {
+      // Telemetry must never interrupt browser capture.
+    }
+  }
+
+  private recordGoto(managed: ManagedSession, url: string) {
+    if (managed.value.status !== "recording") return;
+    const step: RecordedStep = {
+      id: randomUUID(),
+      sequence: managed.steps.length + 1,
+      type: "goto",
+      description: `Navigate to ${safeRecorderOrigin(url)}`,
+      url,
+      value: null,
+      target: null,
+      frame: { ...managed.activeFrame, url },
+      recordedAt: new Date().toISOString(),
+    };
+    this.storeStep(managed, step);
+  }
+
+  private recordAction(managed: ManagedSession, action: BrowserActionSnapshot) {
+    if (managed.value.status !== "recording") return;
+    if (action.type !== "click") {
+      const at = Date.parse(action.timestamp);
+      const key = JSON.stringify([
+        action.type,
+        action.value,
+        action.target.cssPath,
+        action.frame.pageId,
+        action.frame.url,
+      ]);
+      if (
+        managed.lastCoalescedAction?.key === key &&
+        Number.isFinite(at) &&
+        at - managed.lastCoalescedAction.at >= 0 &&
+        at - managed.lastCoalescedAction.at <= 750
+      ) {
+        return;
+      }
+      managed.lastCoalescedAction = { key, at };
+    }
+    const step: RecordedStep = {
+      id: randomUUID(),
+      sequence: managed.steps.length + 1,
+      type: action.type,
+      description: recordedStepDescription(action.type, action.target),
+      url: action.frame.url,
+      value: action.sensitive ? "{{secret.password}}" : action.value,
+      target: createRecordedTarget(action.target, action.sensitive),
+      frame: action.frame,
+      recordedAt: action.timestamp,
+    };
+    this.storeStep(managed, step);
+  }
+
+  private storeStep(managed: ManagedSession, step: RecordedStep) {
+    managed.steps.push(step);
+    this.update(managed, { stepCount: managed.steps.length });
+    this.publish(managed, "action.recorded", { stepId: step.id }, step);
   }
 
   private async fail(managed: ManagedSession, failure: string) {

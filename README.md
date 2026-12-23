@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 8 adds the Live Recorder foundation to the existing control plane. A user can launch an isolated Chromium window from the UI, navigate within registered application origins, pause or resume recording state, stop the session, and observe sequenced lifecycle events over WebSocket. Capturing interactions and compiling them into workflow steps is the next recorder slice.
+Phase 9 adds the R2 recorder capture engine. A user can launch an isolated Chromium window and see clicks, fills, selections, and navigations become normalized steps in real time. Each element action includes ranked semantic locator candidates, confidence, an element fingerprint, and its page/frame context. Password values are redacted before they leave the browser page.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the recorder foundation architecture note](docs/architecture/phase-8-recorder-foundation.md) and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R2 capture architecture note](docs/architecture/phase-9-recorder-capture.md), [the recorder foundation](docs/architecture/phase-8-recorder-foundation.md), and [architecture decisions](docs/adr/).

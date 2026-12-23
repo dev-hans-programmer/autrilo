@@ -1,7 +1,14 @@
 import type { RecorderViewport } from "@flits/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { RecorderBrowser, RecorderBrowserFactory } from "../src/browser.js";
+import type {
+  BrowserActionSnapshot,
+  BrowserElementSnapshot,
+  BrowserFrameContext,
+  RecorderBrowser,
+  RecorderBrowserFactory,
+} from "../src/browser.js";
+import { createRecordedTarget, recordedStepDescription } from "../src/locator-engine.js";
 import { isRecorderUrlAllowed, safeRecorderOrigin } from "../src/policy.js";
 import {
   RecorderSessionService,
@@ -29,6 +36,96 @@ describe("recorder origin policy", () => {
   });
 });
 
+describe("semantic locator engine", () => {
+  it("prioritizes unique test contracts and retains ranked alternatives", () => {
+    const target = createRecordedTarget(
+      element({
+        testId: "add-to-cart",
+        attributes: { "data-testid": "add-to-cart", "data-qa": "cart-action" },
+        uniqueness: {
+          ...element().uniqueness,
+          testId: true,
+          attributes: { "data-testid": true, "data-qa": false },
+        },
+      }),
+      false,
+    );
+
+    expect(target).toMatchObject({
+      primary: { by: "testId", value: "add-to-cart" },
+      confidence: "high",
+      fingerprint: { sensitive: false },
+    });
+    expect(target.candidates.map((candidate) => candidate.source)).toContain("css");
+    expect(
+      target.candidates.find((candidate) => candidate.reason.includes("data-qa")),
+    ).toMatchObject({ score: 66, unique: false });
+  });
+
+  it("uses form semantics before placeholders and structural CSS", () => {
+    const target = createRecordedTarget(
+      element({
+        role: null,
+        accessibleName: null,
+        text: null,
+        label: "Email address",
+        placeholder: "you@example.com",
+        testId: null,
+        id: null,
+        attributes: {},
+        uniqueness: {
+          testId: false,
+          role: false,
+          label: true,
+          placeholder: true,
+          text: false,
+          id: false,
+          css: false,
+          attributes: {},
+        },
+      }),
+      true,
+    );
+
+    expect(target).toMatchObject({
+      primary: { by: "label", value: "Email address" },
+      confidence: "high",
+      fingerprint: { sensitive: true },
+    });
+  });
+
+  it("falls back safely and produces concise descriptions for every captured action", () => {
+    const snapshot = element({
+      role: null,
+      accessibleName: null,
+      text: null,
+      label: null,
+      placeholder: null,
+      testId: null,
+      id: null,
+      attributes: {},
+      uniqueness: {
+        testId: false,
+        role: false,
+        label: false,
+        placeholder: false,
+        text: false,
+        id: false,
+        css: false,
+        attributes: {},
+      },
+    });
+
+    expect(createRecordedTarget(snapshot, false)).toMatchObject({
+      primary: { by: "css", value: "button#search-button" },
+      confidence: "low",
+    });
+    expect(recordedStepDescription("click", snapshot)).toBe("Click “button”");
+    expect(recordedStepDescription("fill", snapshot)).toBe("Fill “button”");
+    expect(recordedStepDescription("selectOption", snapshot)).toBe("Select an option in “button”");
+  });
+});
+
 describe("recorder session service", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -46,18 +143,45 @@ describe("recorder session service", () => {
       "session.created",
       "browser.navigated",
       "browser.ready",
+      "action.recorded",
     ]);
 
+    factory.instances[0]?.emitAction(action());
+    expect(service.steps(started.id)).toHaveLength(2);
+    expect(service.steps(started.id)[1]).toMatchObject({
+      type: "click",
+      description: "Click “Search”",
+      target: { confidence: "high", primary: { by: "role", role: "button", name: "Search" } },
+    });
+
     expect((await service.pause(scope, started.id))?.status).toBe("paused");
+    factory.instances[0]?.emitAction(
+      action({ type: "fill", value: "super-secret", sensitive: true }),
+    );
+    expect(service.steps(started.id)).toHaveLength(2);
     expect((await service.resume(scope, started.id))?.status).toBe("recording");
+    factory.instances[0]?.emitAction(
+      action({ type: "fill", value: "super-secret", sensitive: true }),
+    );
+    factory.instances[0]?.emitAction(
+      action({ type: "fill", value: "super-secret", sensitive: true }),
+    );
+    expect(service.steps(started.id).at(-1)).toMatchObject({
+      type: "fill",
+      value: "{{secret.password}}",
+      target: { fingerprint: { sensitive: true } },
+    });
     expect(
       (await service.navigate(scope, started.id, "https://example.com/products"))?.currentUrl,
     ).toBe("https://example.com/products");
     expect((await service.stop(scope, started.id))?.status).toBe("stopped");
     expect(observed).toEqual([
+      "action.recorded",
       "recording.paused",
       "recording.resumed",
+      "action.recorded",
       "browser.navigated",
+      "action.recorded",
       "session.stopping",
       "session.stopped",
     ]);
@@ -152,7 +276,8 @@ class FakeBrowserFactory implements RecorderBrowserFactory {
 
 class FakeBrowser implements RecorderBrowser {
   private url = "about:blank";
-  private navigated: ((url: string) => void)[] = [];
+  private navigated: ((frame: BrowserFrameContext) => void)[] = [];
+  private actions: ((action: BrowserActionSnapshot) => void)[] = [];
   private closeListeners: (() => void)[] = [];
   closed = false;
 
@@ -173,8 +298,12 @@ class FakeBrowser implements RecorderBrowser {
     for (const listener of this.closeListeners) listener();
   }
 
-  onNavigated(listener: (url: string) => void) {
+  onNavigated(listener: (frame: BrowserFrameContext) => void) {
     this.navigated.push(listener);
+  }
+
+  onAction(listener: (action: BrowserActionSnapshot) => void) {
+    this.actions.push(listener);
   }
 
   onClosed(listener: () => void) {
@@ -183,7 +312,12 @@ class FakeBrowser implements RecorderBrowser {
 
   emitNavigation(url: string) {
     this.url = url;
-    for (const listener of this.navigated) listener(url);
+    const frame = { pageId: "page-1", url, name: "", isMainFrame: true };
+    for (const listener of this.navigated) listener(frame);
+  }
+
+  emitAction(value: BrowserActionSnapshot) {
+    for (const listener of this.actions) listener(value);
   }
 }
 
@@ -213,6 +347,50 @@ function input(overrides: Partial<StartRecorderSessionInput> = {}): StartRecorde
     allowedOrigins: ["https://example.com"],
     viewport: { width: 1280, height: 720 },
     createdBy: "tester",
+    ...overrides,
+  };
+}
+
+function action(overrides: Partial<BrowserActionSnapshot> = {}): BrowserActionSnapshot {
+  return {
+    type: "click",
+    value: null,
+    sensitive: false,
+    target: element(),
+    frame: {
+      pageId: "page-1",
+      url: "https://example.com",
+      name: "",
+      isMainFrame: true,
+    },
+    timestamp: "2026-12-23T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function element(overrides: Partial<BrowserElementSnapshot> = {}): BrowserElementSnapshot {
+  return {
+    tag: "button",
+    role: "button",
+    accessibleName: "Search",
+    text: "Search",
+    label: null,
+    placeholder: null,
+    testId: null,
+    id: "search-button",
+    cssPath: "button#search-button",
+    inputType: null,
+    attributes: { id: "search-button" },
+    uniqueness: {
+      testId: false,
+      role: true,
+      label: false,
+      placeholder: false,
+      text: true,
+      id: true,
+      css: true,
+      attributes: {},
+    },
     ...overrides,
   };
 }

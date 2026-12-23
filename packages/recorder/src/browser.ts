@@ -1,10 +1,53 @@
 import type { RecorderViewport } from "@flits/contracts";
 
+export interface BrowserElementSnapshot {
+  tag: string;
+  role: string | null;
+  accessibleName: string | null;
+  text: string | null;
+  label: string | null;
+  placeholder: string | null;
+  testId: string | null;
+  id: string | null;
+  cssPath: string;
+  inputType: string | null;
+  attributes: Record<string, string>;
+  uniqueness: {
+    testId: boolean;
+    role: boolean;
+    label: boolean;
+    placeholder: boolean;
+    text: boolean;
+    id: boolean;
+    css: boolean;
+    attributes: Record<string, boolean>;
+  };
+}
+
+export interface BrowserFrameContext {
+  pageId: string;
+  url: string;
+  name: string;
+  isMainFrame: boolean;
+}
+
+export interface BrowserActionSnapshot {
+  type: "click" | "fill" | "selectOption";
+  value: string | null;
+  sensitive: boolean;
+  target: BrowserElementSnapshot;
+  frame: BrowserFrameContext;
+  timestamp: string;
+}
+
+export type BrowserNavigationSnapshot = BrowserFrameContext;
+
 export interface RecorderBrowser {
   currentUrl(): string;
   navigate(url: string): Promise<void>;
   close(): Promise<void>;
-  onNavigated(listener: (url: string) => void): void;
+  onNavigated(listener: (navigation: BrowserNavigationSnapshot) => void): void;
+  onAction(listener: (action: BrowserActionSnapshot) => void): void;
   onClosed(listener: () => void): void;
 }
 

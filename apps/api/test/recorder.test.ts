@@ -86,6 +86,9 @@ describe("recorder session API", () => {
     await request(app)
       .get(collectionPath(scope))
       .expect(200, { items: [session] });
+    await request(app)
+      .get(`${collectionPath(scope)}/${sessionId}/steps`)
+      .expect(200, { items: [] });
   });
 
   it("requires actor identity for recorder mutations", async () => {
@@ -209,6 +212,9 @@ class FakeRecorderManager implements RecorderSessionManager {
   }
   events(_sessionId: string): RecorderEvent[] {
     return this.eventItems;
+  }
+  steps(_sessionId: string) {
+    return [];
   }
   async close() {}
 

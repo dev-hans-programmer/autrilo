@@ -5,7 +5,7 @@ import {
   RunOutboxDispatcher,
   RunService,
 } from "@flits/domain";
-import { createLogger } from "@flits/observability";
+import { createLogger, getMeter } from "@flits/observability";
 import { PostgresControlPlaneRepository } from "@flits/persistence";
 import { BullRunQueue } from "@flits/queue";
 import { PlaywrightRecorderBrowserFactory, RecorderSessionService } from "@flits/recorder";
@@ -19,6 +19,14 @@ export async function startApi(config: ApiConfig) {
     serviceName: "flits-api",
     environment: config.nodeEnv,
     level: config.logLevel,
+  });
+  const recorderMeter = getMeter("@flits/api/recorder");
+  const recorderEventCounter = recorderMeter.createCounter("flits.recorder.events", {
+    description: "Recorder events emitted by type and session state",
+  });
+  const recorderCaptureLag = recorderMeter.createHistogram("flits.recorder.capture.lag", {
+    description: "Delay between browser interaction and normalized recorder event",
+    unit: "ms",
   });
   const repository = new PostgresControlPlaneRepository({
     connectionString: config.databaseUrl,
@@ -44,6 +52,37 @@ export async function startApi(config: ApiConfig) {
       defaultTimeoutMs: config.recorderBrowserTimeoutMs,
       sessionTtlMs: config.recorderSessionTtlMs,
       maxSessions: config.recorderMaxSessions,
+      observe(observation) {
+        const attributes = {
+          "recorder.event.type": observation.eventType,
+          "recorder.session.status": observation.status,
+          ...(observation.actionType ? { "recorder.action.type": observation.actionType } : {}),
+          ...(observation.locatorConfidence
+            ? { "recorder.locator.confidence": observation.locatorConfidence }
+            : {}),
+        };
+        recorderEventCounter.add(1, attributes);
+        if (observation.captureLagMs !== undefined) {
+          recorderCaptureLag.record(observation.captureLagMs, attributes);
+        }
+        logger.debug(
+          {
+            event: "recorder.event.emitted",
+            session_id: observation.sessionId,
+            organization_id: observation.organizationId,
+            project_id: observation.projectId,
+            application_id: observation.applicationId,
+            recorder_event_type: observation.eventType,
+            action_type: observation.actionType,
+            locator_confidence: observation.locatorConfidence,
+            locator_source: observation.locatorSource,
+            page_id: observation.pageId,
+            is_main_frame: observation.isMainFrame,
+            capture_lag_ms: observation.captureLagMs,
+          },
+          "Recorder event emitted",
+        );
+      },
     },
     new PlaywrightRecorderBrowserFactory(config.recorderBrowserHeadless),
   );

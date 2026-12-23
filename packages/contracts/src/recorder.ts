@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { locatorSchema } from "@flits/workflow";
 
 import { identifierSchema } from "./control-plane.js";
 
@@ -51,10 +52,57 @@ export const recorderSessionListResponseSchema = z.object({
   items: z.array(recorderSessionSchema),
 });
 
+export const recordedFrameSchema = z.object({
+  pageId: z.string().min(1).max(80),
+  url: z.string().max(2048),
+  name: z.string().max(500),
+  isMainFrame: z.boolean(),
+});
+
+export const recordedElementFingerprintSchema = z.object({
+  tag: z.string().min(1).max(80),
+  role: z.string().max(80).nullable(),
+  accessibleName: z.string().max(500).nullable(),
+  text: z.string().max(1_000).nullable(),
+  attributes: z.record(z.string(), z.string()),
+  cssPath: z.string().min(1).max(2_000),
+  sensitive: z.boolean(),
+});
+
+export const locatorCandidateSchema = z.object({
+  locator: locatorSchema,
+  score: z.number().int().min(0).max(100),
+  unique: z.boolean(),
+  source: z.enum(["testId", "role", "label", "placeholder", "text", "id", "css"]),
+  reason: z.string().min(1).max(500),
+});
+
+export const recordedTargetSchema = z.object({
+  primary: locatorSchema,
+  candidates: z.array(locatorCandidateSchema).min(1).max(10),
+  confidence: z.enum(["high", "medium", "low"]),
+  fingerprint: recordedElementFingerprintSchema,
+});
+
+export const recordedStepSchema = z.object({
+  id: identifierSchema,
+  sequence: z.number().int().positive(),
+  type: z.enum(["goto", "click", "fill", "selectOption"]),
+  description: z.string().min(1).max(500),
+  url: z.string().max(2048),
+  value: z.string().max(10_000).nullable(),
+  target: recordedTargetSchema.nullable(),
+  frame: recordedFrameSchema,
+  recordedAt: z.iso.datetime(),
+});
+
+export const recordedStepListResponseSchema = z.object({ items: z.array(recordedStepSchema) });
+
 export const recorderEventTypeSchema = z.enum([
   "session.created",
   "browser.ready",
   "browser.navigated",
+  "action.recorded",
   "recording.paused",
   "recording.resumed",
   "session.stopping",
@@ -69,6 +117,7 @@ export const recorderEventSchema = z.object({
   type: recorderEventTypeSchema,
   timestamp: z.iso.datetime(),
   data: z.record(z.string(), z.unknown()).default({}),
+  step: recordedStepSchema.optional(),
 });
 
 export type RecorderSessionStatus = z.infer<typeof recorderSessionStatusSchema>;
@@ -79,3 +128,9 @@ export type RecorderSession = z.infer<typeof recorderSessionSchema>;
 export type RecorderSessionListResponse = z.infer<typeof recorderSessionListResponseSchema>;
 export type RecorderEvent = z.infer<typeof recorderEventSchema>;
 export type RecorderEventType = z.infer<typeof recorderEventTypeSchema>;
+export type RecordedFrame = z.infer<typeof recordedFrameSchema>;
+export type RecordedElementFingerprint = z.infer<typeof recordedElementFingerprintSchema>;
+export type LocatorCandidate = z.infer<typeof locatorCandidateSchema>;
+export type RecordedTarget = z.infer<typeof recordedTargetSchema>;
+export type RecordedStep = z.infer<typeof recordedStepSchema>;
+export type RecordedStepListResponse = z.infer<typeof recordedStepListResponseSchema>;

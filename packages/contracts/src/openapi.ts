@@ -50,6 +50,8 @@ import {
   recorderEventSchema,
   recorderSessionListResponseSchema,
   recorderSessionSchema,
+  recordedStepListResponseSchema,
+  recordedStepSchema,
 } from "./recorder.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
@@ -98,7 +100,7 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.7.0",
+    version: "0.9.0",
     description:
       "UI-ready tenant discovery, authoring, orchestration and browser execution results.",
   },
@@ -285,6 +287,18 @@ export const openApiDocument = {
           parameters: [organizationId, projectId, applicationId, sessionId],
           responses: {
             "200": response("Recorder session", "RecorderSession"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/steps":
+      {
+        get: {
+          operationId: "listRecordedSteps",
+          tags: ["Recorder"],
+          parameters: [organizationId, projectId, applicationId, sessionId],
+          responses: {
+            "200": response("Recorded steps", "RecordedStepListResponse"),
             default: response("Error", "ApiError"),
           },
         },
@@ -528,6 +542,8 @@ export const openApiDocument = {
       RecorderSession: schema(recorderSessionSchema),
       RecorderSessionListResponse: schema(recorderSessionListResponseSchema),
       RecorderEvent: schema(recorderEventSchema),
+      RecordedStep: schema(recordedStepSchema),
+      RecordedStepListResponse: schema(recordedStepListResponseSchema),
     },
   },
 } as const;

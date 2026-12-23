@@ -1,6 +1,14 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 
-import type { RecorderBrowser, RecorderBrowserFactory } from "./browser.js";
+import type {
+  BrowserActionSnapshot,
+  BrowserElementSnapshot,
+  BrowserFrameContext,
+  RecorderBrowser,
+  RecorderBrowserFactory,
+} from "./browser.js";
+
+const recorderBinding = "__flitsRecordAction";
 
 export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory {
   private browserPromise: Promise<Browser> | undefined;
@@ -10,10 +18,7 @@ export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory 
   async open(options: Parameters<RecorderBrowserFactory["open"]>[0]): Promise<RecorderBrowser> {
     const browser = await this.browser();
     const context = await browser.newContext({ viewport: options.viewport });
-    const page = await context.newPage();
-    page.setDefaultTimeout(options.defaultTimeoutMs);
-    page.setDefaultNavigationTimeout(options.defaultTimeoutMs);
-    return new PlaywrightRecorderBrowser(context, page);
+    return PlaywrightRecorderBrowser.create(context, options.defaultTimeoutMs);
   }
 
   async close(): Promise<void> {
@@ -27,30 +32,411 @@ export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory 
 }
 
 class PlaywrightRecorderBrowser implements RecorderBrowser {
-  constructor(
-    private readonly context: BrowserContext,
-    private readonly page: Page,
-  ) {}
+  private activePage: Page | undefined;
+  private pageSequence = 0;
+  private readonly pageIds = new WeakMap<Page, string>();
+  private readonly navigationListeners = new Set<(frame: BrowserFrameContext) => void>();
+  private readonly actionListeners = new Set<(action: BrowserActionSnapshot) => void>();
+  private readonly closeListeners = new Set<() => void>();
+
+  private constructor(private readonly context: BrowserContext) {}
+
+  static async create(context: BrowserContext, defaultTimeoutMs: number) {
+    const recorder = new PlaywrightRecorderBrowser(context);
+    await context.exposeBinding(recorderBinding, (source, payload: unknown) => {
+      if (!isActionPayload(payload)) return;
+      recorder.activePage = source.page;
+      const action: BrowserActionSnapshot = {
+        ...payload,
+        frame: recorder.frameContext(
+          source.page,
+          source.frame.url(),
+          source.frame.name(),
+          source.frame === source.page.mainFrame(),
+        ),
+      };
+      for (const listener of recorder.actionListeners) listener(action);
+    });
+    await context.addInitScript({
+      content: `(() => { const __name = (target) => target; (${installRecorderBridge.toString()})(${JSON.stringify(recorderBinding)}); })();`,
+    });
+    context.on("page", (page) => recorder.attachPage(page, defaultTimeoutMs));
+    const page = await context.newPage();
+    recorder.activePage = page;
+    return recorder;
+  }
 
   currentUrl(): string {
-    return this.page.url();
+    return this.activePage?.url() ?? "about:blank";
   }
 
   async navigate(url: string): Promise<void> {
-    await this.page.goto(url, { waitUntil: "domcontentloaded" });
+    const page = this.activePage;
+    if (!page) throw new Error("Recorder browser has no active page");
+    await page.goto(url, { waitUntil: "domcontentloaded" });
   }
 
   async close(): Promise<void> {
     await this.context.close();
   }
 
-  onNavigated(listener: (url: string) => void): void {
-    this.page.on("framenavigated", (frame) => {
-      if (frame === this.page.mainFrame()) listener(frame.url());
-    });
+  onNavigated(listener: (frame: BrowserFrameContext) => void): void {
+    this.navigationListeners.add(listener);
+  }
+
+  onAction(listener: (action: BrowserActionSnapshot) => void): void {
+    this.actionListeners.add(listener);
   }
 
   onClosed(listener: () => void): void {
-    this.page.on("close", listener);
+    this.closeListeners.add(listener);
   }
+
+  private attachPage(page: Page, defaultTimeoutMs: number) {
+    this.pageId(page);
+    this.activePage = page;
+    page.setDefaultTimeout(defaultTimeoutMs);
+    page.setDefaultNavigationTimeout(defaultTimeoutMs);
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame() || frame.url() === "about:blank") return;
+      this.activePage = page;
+      const context = this.frameContext(page, frame.url(), frame.name(), true);
+      for (const listener of this.navigationListeners) listener(context);
+    });
+    page.on("close", () => {
+      if (this.context.pages().some((candidate) => !candidate.isClosed())) return;
+      for (const listener of this.closeListeners) listener();
+    });
+  }
+
+  private pageId(page: Page): string {
+    const current = this.pageIds.get(page);
+    if (current) return current;
+    const id = `page-${++this.pageSequence}`;
+    this.pageIds.set(page, id);
+    return id;
+  }
+
+  private frameContext(page: Page, url: string, name: string, isMainFrame: boolean) {
+    return { pageId: this.pageId(page), url, name, isMainFrame };
+  }
+}
+
+interface BrowserActionPayload {
+  type: BrowserActionSnapshot["type"];
+  value: string | null;
+  sensitive: boolean;
+  target: BrowserElementSnapshot;
+  timestamp: string;
+}
+
+function isActionPayload(value: unknown): value is BrowserActionPayload {
+  if (!value || typeof value !== "object") return false;
+  const action = value as Partial<BrowserActionPayload>;
+  if (!action.target || typeof action.target !== "object") return false;
+  const target = action.target as Partial<BrowserElementSnapshot>;
+  return (
+    (action.type === "click" || action.type === "fill" || action.type === "selectOption") &&
+    (action.value === null ||
+      (typeof action.value === "string" && action.value.length <= 10_000)) &&
+    typeof action.sensitive === "boolean" &&
+    typeof action.timestamp === "string" &&
+    typeof target.tag === "string" &&
+    target.tag.length <= 80 &&
+    typeof target.cssPath === "string" &&
+    target.cssPath.length <= 2_000 &&
+    Boolean(target.uniqueness && typeof target.uniqueness === "object")
+  );
+}
+
+function installRecorderBridge(bindingName: string) {
+  const recorderWindow = window as unknown as Record<string, unknown>;
+  if (recorderWindow.__flitsRecorderInstalled) return;
+  recorderWindow.__flitsRecorderInstalled = true;
+  const pendingInputs = new WeakMap<Element, number>();
+
+  const emit = (payload: BrowserActionPayload) => {
+    const binding = recorderWindow[bindingName] as
+      ((value: BrowserActionPayload) => Promise<unknown>) | undefined;
+    if (!binding) return;
+    void binding(payload).catch(() => undefined);
+  };
+
+  const elementFrom = (event: Event): Element | null => {
+    const path = event.composedPath();
+    return path.find((item): item is Element => item instanceof Element) ?? null;
+  };
+
+  const normalize = (value: string | null | undefined, limit = 1_000): string | null => {
+    const normalized = value?.replace(/\s+/g, " ").trim();
+    if (!normalized) return null;
+    return normalized.slice(0, limit);
+  };
+
+  const roleFor = (element: Element): string | null => {
+    const explicit = normalize(element.getAttribute("role"), 80);
+    if (explicit) return explicit.split(" ")[0] ?? null;
+    const tag = element.tagName.toLowerCase();
+    if (tag === "button") return "button";
+    if (tag === "a" && element.hasAttribute("href")) return "link";
+    if (tag === "textarea") return "textbox";
+    if (tag === "select") return element.hasAttribute("multiple") ? "listbox" : "combobox";
+    if (tag === "img") return "img";
+    if (tag === "input") {
+      const type = (element.getAttribute("type") ?? "text").toLowerCase();
+      if (["button", "submit", "reset"].includes(type)) return "button";
+      if (type === "checkbox") return "checkbox";
+      if (type === "radio") return "radio";
+      if (type === "range") return "slider";
+      if (type === "number") return "spinbutton";
+      if (!["hidden", "file", "image"].includes(type)) return "textbox";
+    }
+    return null;
+  };
+
+  const labelFor = (element: Element): string | null => {
+    if (
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement
+    ) {
+      const labels = Array.from(element.labels ?? []);
+      const text = normalize(labels.map((label) => label.innerText).join(" "), 500);
+      if (text) return text;
+    }
+    const id = element.getAttribute("id");
+    if (!id) return null;
+    const label = Array.from(document.querySelectorAll("label")).find(
+      (candidate) => candidate.htmlFor === id,
+    );
+    return normalize(label?.innerText, 500);
+  };
+
+  const accessibleNameFor = (element: Element): string | null => {
+    const ariaLabel = normalize(element.getAttribute("aria-label"), 500);
+    if (ariaLabel) return ariaLabel;
+    const labelledBy = element.getAttribute("aria-labelledby")?.split(/\s+/).filter(Boolean) ?? [];
+    const labelledText = normalize(
+      labelledBy.map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+      500,
+    );
+    if (labelledText) return labelledText;
+    const label = labelFor(element);
+    if (label) return label;
+    const alternative = normalize(
+      element.getAttribute("alt") ?? element.getAttribute("title") ?? element.getAttribute("value"),
+      500,
+    );
+    if (alternative) return alternative;
+    return normalize((element as HTMLElement).innerText ?? element.textContent, 500);
+  };
+
+  const escapeAttribute = (value: string) => value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  const cssPathFor = (element: Element): string => {
+    const id = element.getAttribute("id");
+    if (id) return `[id="${escapeAttribute(id)}"]`;
+    const testId = element.getAttribute("data-testid");
+    if (testId) return `[data-testid="${escapeAttribute(testId)}"]`;
+    const parts: string[] = [];
+    let current: Element | null = element;
+    while (current && parts.length < 6) {
+      const tag = current.tagName.toLowerCase();
+      const siblings = current.parentElement
+        ? Array.from(current.parentElement.children).filter(
+            (candidate) => candidate.tagName === current?.tagName,
+          )
+        : [];
+      const index = siblings.indexOf(current) + 1;
+      parts.unshift(`${tag}${siblings.length > 1 ? `:nth-of-type(${index})` : ""}`);
+      current = current.parentElement;
+    }
+    return parts.join(" > ");
+  };
+
+  const roleSelector = (role: string): string => {
+    const selectors: Record<string, string> = {
+      button:
+        'button,[role="button"],input[type="button"],input[type="submit"],input[type="reset"]',
+      link: 'a[href],[role="link"]',
+      textbox:
+        'input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="password"],textarea,[role="textbox"]',
+      checkbox: 'input[type="checkbox"],[role="checkbox"]',
+      radio: 'input[type="radio"],[role="radio"]',
+      combobox: 'select:not([multiple]),[role="combobox"]',
+      listbox: 'select[multiple],[role="listbox"]',
+      img: 'img,[role="img"]',
+    };
+    return selectors[role] ?? `[role="${escapeAttribute(role)}"]`;
+  };
+
+  const count = (selector: string): number => {
+    try {
+      return document.querySelectorAll(selector).length;
+    } catch {
+      return 0;
+    }
+  };
+
+  const snapshot = (element: Element): BrowserElementSnapshot => {
+    const tag = element.tagName.toLowerCase();
+    const role = roleFor(element);
+    const accessibleName = accessibleNameFor(element);
+    const label = labelFor(element);
+    const placeholder = normalize(element.getAttribute("placeholder"), 500);
+    const testId = normalize(element.getAttribute("data-testid"), 500);
+    const id = normalize(element.getAttribute("id"), 500);
+    const text = normalize((element as HTMLElement).innerText ?? element.textContent);
+    const cssPath = cssPathFor(element);
+    const attributes: Record<string, string> = {};
+    const attributeUniqueness: Record<string, boolean> = {};
+    for (const name of [
+      "name",
+      "type",
+      "role",
+      "aria-label",
+      "data-testid",
+      "data-qa",
+      "data-cy",
+      "data-test",
+    ]) {
+      const value = normalize(element.getAttribute(name), 500);
+      if (value) {
+        attributes[name] = value;
+        attributeUniqueness[name] = count(`[${name}="${escapeAttribute(value)}"]`) === 1;
+      }
+    }
+    const roleMatches = role
+      ? Array.from(document.querySelectorAll(roleSelector(role))).filter(
+          (candidate) => accessibleNameFor(candidate) === accessibleName,
+        ).length
+      : 0;
+    const textMatches = text
+      ? Array.from(document.querySelectorAll(tag)).filter(
+          (candidate) =>
+            normalize((candidate as HTMLElement).innerText ?? candidate.textContent) === text,
+        ).length
+      : 0;
+    const labelMatches = label
+      ? Array.from(document.querySelectorAll("label")).filter(
+          (candidate) => normalize(candidate.innerText, 500) === label,
+        ).length
+      : 0;
+    return {
+      tag,
+      role,
+      accessibleName,
+      text,
+      label,
+      placeholder,
+      testId,
+      id,
+      cssPath,
+      inputType: normalize(element.getAttribute("type"), 80),
+      attributes,
+      uniqueness: {
+        testId: Boolean(testId && count(`[data-testid="${escapeAttribute(testId)}"]`) === 1),
+        role: Boolean(role && roleMatches === 1),
+        label: Boolean(label && labelMatches === 1),
+        placeholder: Boolean(
+          placeholder && count(`[placeholder="${escapeAttribute(placeholder)}"]`) === 1,
+        ),
+        text: Boolean(text && textMatches === 1),
+        id: Boolean(id && count(`[id="${escapeAttribute(id)}"]`) === 1),
+        css: count(cssPath) === 1,
+        attributes: attributeUniqueness,
+      },
+    };
+  };
+
+  const isFillable = (element: Element): boolean => {
+    if (element instanceof HTMLTextAreaElement) return true;
+    if ((element as HTMLElement).isContentEditable) return true;
+    if (!(element instanceof HTMLInputElement)) return false;
+    return !["button", "checkbox", "file", "hidden", "image", "radio", "reset", "submit"].includes(
+      element.type,
+    );
+  };
+
+  const fieldValue = (element: Element): string => {
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      return element.value.slice(0, 10_000);
+    }
+    return ((element as HTMLElement).innerText ?? element.textContent ?? "").slice(0, 10_000);
+  };
+
+  const emitFill = (element: Element) => {
+    const sensitive =
+      element instanceof HTMLInputElement &&
+      (element.type === "password" ||
+        ["current-password", "new-password"].includes(element.autocomplete));
+    emit({
+      type: "fill",
+      value: sensitive ? null : fieldValue(element),
+      sensitive,
+      target: snapshot(element),
+      timestamp: new Date().toISOString(),
+    });
+  };
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!event.isTrusted) return;
+      const element = elementFrom(event);
+      if (!element || isFillable(element) || element instanceof HTMLSelectElement) return;
+      emit({
+        type: "click",
+        value: null,
+        sensitive: false,
+        target: snapshot(element),
+        timestamp: new Date().toISOString(),
+      });
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "input",
+    (event) => {
+      if (!event.isTrusted) return;
+      const element = elementFrom(event);
+      if (!element || !isFillable(element)) return;
+      const pending = pendingInputs.get(element);
+      if (pending) clearTimeout(pending);
+      pendingInputs.set(
+        element,
+        window.setTimeout(() => {
+          pendingInputs.delete(element);
+          emitFill(element);
+        }, 350),
+      );
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "change",
+    (event) => {
+      if (!event.isTrusted) return;
+      const element = elementFrom(event);
+      if (!element) return;
+      const pending = pendingInputs.get(element);
+      if (pending) {
+        clearTimeout(pending);
+        pendingInputs.delete(element);
+      }
+      if (element instanceof HTMLSelectElement) {
+        emit({
+          type: "selectOption",
+          value: element.value.slice(0, 10_000),
+          sensitive: false,
+          target: snapshot(element),
+          timestamp: new Date().toISOString(),
+        });
+      } else if (isFillable(element)) {
+        emitFill(element);
+      }
+    },
+    true,
+  );
 }

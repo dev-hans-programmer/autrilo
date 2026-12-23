@@ -71,6 +71,12 @@ export function createRecorderRouter(
     response.status(200).json({ items: sessions.events(sessionId) });
   });
 
+  router.get(`${collectionPath}/:sessionId/steps`, (request, response) => {
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    requireSession(sessions, scopeFrom(request), sessionId);
+    response.status(200).json({ items: sessions.steps(sessionId) });
+  });
+
   router.post(`${collectionPath}/:sessionId/pause`, async (request, response) => {
     mutationContext(request);
     response

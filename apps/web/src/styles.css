@@ -2607,7 +2607,7 @@ td code {
 }
 .recorder-workspace {
   display: grid;
-  grid-template-columns: 230px minmax(390px, 1fr) 265px;
+  grid-template-columns: 280px minmax(390px, 1fr) 265px;
   min-height: 608px;
 }
 .recorder-timeline {
@@ -2650,6 +2650,11 @@ td code {
   font-size: 8px;
 }
 .recorder-event-list {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  max-height: 608px;
+  overflow: auto;
   padding: 8px;
 }
 .recorder-event-list > p {
@@ -2703,6 +2708,98 @@ td code {
 }
 .recorder-event > i.is-error {
   background: #d64555;
+}
+.recorded-step-card {
+  padding: 10px;
+  border: 1px solid #e1e5eb;
+  border-left: 3px solid #6b6fd5;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(30 41 59 / 4%);
+}
+.recorded-step-card--goto {
+  border-left-color: #3992cb;
+}
+.recorded-step-card--fill,
+.recorded-step-card--selectOption {
+  border-left-color: #9a67d3;
+}
+.recorded-step-card > header {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.recorded-step-card > header > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 6px;
+  color: #5d64be;
+  background: #f0f0ff;
+  font-size: 8px;
+  font-weight: 800;
+}
+.recorded-step-card > header strong {
+  color: #777f90;
+  font-size: 7px;
+  font-weight: 850;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.recorded-step-card > p {
+  margin: 8px 0 6px;
+  overflow: hidden;
+  color: #343e51;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recorded-step-card > code {
+  display: block;
+  overflow: hidden;
+  padding: 6px 7px;
+  border-radius: 5px;
+  color: #697388;
+  background: #f5f6f8;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 7px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recorded-step-card > small {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  color: #959dab;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.locator-confidence {
+  padding: 3px 5px;
+  border-radius: 8px;
+  font-size: 6px;
+  font-style: normal;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.locator-confidence--high {
+  color: #20855e;
+  background: #e7f7f0;
+}
+.locator-confidence--medium {
+  color: #9b6816;
+  background: #fff4dc;
+}
+.locator-confidence--low {
+  color: #b34451;
+  background: #ffebed;
 }
 .recorder-browser-stage {
   min-width: 0;

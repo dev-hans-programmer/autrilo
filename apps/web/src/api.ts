@@ -16,6 +16,7 @@ import type {
   ProjectListResponse,
   RegisterApplicationRequest,
   RecorderEvent,
+  RecordedStepListResponse,
   RecorderSession,
   RecorderSessionListResponse,
   CreateRecorderSessionRequest,
@@ -313,6 +314,15 @@ export const api = {
 
   listRecorderSessions: (organizationId: string, projectId: string, applicationId: string) =>
     request<RecorderSessionListResponse>(recorderPath(organizationId, projectId, applicationId)),
+  listRecordedSteps: (
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+  ) =>
+    request<RecordedStepListResponse>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/steps`,
+    ),
   createRecorderSession: (
     actorId: string,
     organizationId: string,

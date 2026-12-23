@@ -177,7 +177,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">FOUNDATION · R1</span>
+            <span className="recorder-beta">CAPTURE ENGINE · R2</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -255,8 +255,8 @@ function LaunchRecorder(props: {
             <span>NEW RECORDING</span>
             <h2>Launch a clean browser session</h2>
             <p>
-              Flits opens an isolated Chromium window and streams lifecycle events back to this
-              studio. Interaction capture arrives in the next recorder slice.
+              Flits opens an isolated Chromium window and converts your clicks, form input and
+              selections into semantic, editable workflow steps.
             </p>
           </div>
         </div>
@@ -444,22 +444,46 @@ function RecorderWorkbench(props: {
         <aside className="recorder-timeline">
           <header>
             <div>
-              <span>SESSION EVENTS</span>
-              <strong>{props.events.length}</strong>
+              <span>RECORDED TIMELINE</span>
+              <strong>{props.session.stepCount}</strong>
             </div>
             <small>{duration}s</small>
           </header>
           <div className="recorder-event-list">
-            {props.events.map((event) => (
-              <div className="recorder-event" key={event.sequence}>
-                <span>{event.sequence}</span>
-                <div>
-                  <strong>{eventLabel(event)}</strong>
-                  <small>{new Date(event.timestamp).toLocaleTimeString()}</small>
+            {props.events.map((event) =>
+              event.step ? (
+                <article
+                  className={`recorded-step-card recorded-step-card--${event.step.type}`}
+                  key={event.sequence}
+                >
+                  <header>
+                    <span>{event.step.sequence}</span>
+                    <strong>{event.step.type}</strong>
+                    {event.step.target && (
+                      <i
+                        className={`locator-confidence locator-confidence--${event.step.target.confidence}`}
+                      >
+                        {event.step.target.confidence}
+                      </i>
+                    )}
+                  </header>
+                  <p>{event.step.description}</p>
+                  <code>{recordedStepLocator(event)}</code>
+                  {!event.step.frame.isMainFrame && (
+                    <small>Frame: {event.step.frame.name || event.step.frame.url}</small>
+                  )}
+                </article>
+              ) : (
+                <div className="recorder-event" key={event.sequence}>
+                  <span>{event.sequence}</span>
+                  <div>
+                    <strong>{eventLabel(event)}</strong>
+                    <small>{new Date(event.timestamp).toLocaleTimeString()}</small>
+                  </div>
+                  <i className={event.type === "session.failed" ? "is-error" : ""} />
                 </div>
-                <i className={event.type === "session.failed" ? "is-error" : ""} />
-              </div>
-            ))}
+              ),
+            )}
             {props.events.length === 0 && <p>Waiting for the recorder event stream…</p>}
           </div>
         </aside>
@@ -487,16 +511,17 @@ function RecorderWorkbench(props: {
             <h2>{active ? "Controlled browser connected" : "Recorder session finished"}</h2>
             <p>
               {active
-                ? "Continue in the Chromium window opened by Flits. This studio is receiving the session lifecycle in real time."
+                ? "Continue in the Chromium window opened by Flits. Recorded interactions and their ranked semantic locators appear in the timeline in real time."
                 : (props.session.failure ??
                   "The browser context was closed and its resources were released.")}
             </p>
             <div className="foundation-note">
               <Icon name="spark" size={16} />
               <div>
-                <strong>Next recorder slice</strong>
+                <strong>Capture pipeline active</strong>
                 <small>
-                  Clicks, fills and semantic locator candidates will appear in the timeline.
+                  Password values are redacted. Every target retains ranked locator candidates and
+                  its page or frame context.
                 </small>
               </div>
             </div>
@@ -569,11 +594,15 @@ function applyEvent(session: RecorderSession, event: RecorderEvent): RecorderSes
   };
   const url = typeof event.data.url === "string" ? event.data.url : undefined;
   const failure = typeof event.data.failure === "string" ? event.data.failure : undefined;
+  const stepCount = event.step
+    ? Math.max(session.stepCount, event.step.sequence)
+    : session.stepCount;
   return {
     ...session,
     ...(statusByEvent[event.type] ? { status: statusByEvent[event.type] } : {}),
     ...(url ? { currentUrl: url } : {}),
     ...(failure ? { failure } : {}),
+    stepCount,
     updatedAt: event.timestamp,
   };
 }
@@ -583,6 +612,7 @@ function eventLabel(event: RecorderEvent): string {
     "session.created": "Session allocated",
     "browser.ready": "Browser ready",
     "browser.navigated": "Page navigated",
+    "action.recorded": "Interaction captured",
     "recording.paused": "Recording paused",
     "recording.resumed": "Recording resumed",
     "session.stopping": "Closing browser",
@@ -591,6 +621,18 @@ function eventLabel(event: RecorderEvent): string {
     "session.failed": "Session failed",
   };
   return labels[event.type];
+}
+
+function recordedStepLocator(event: RecorderEvent): string {
+  const step = event.step;
+  if (!step) return "";
+  if (step.type === "goto") return step.url;
+  if (!step.target) return step.description;
+  const locator = step.target.primary;
+  if (locator.by === "role") {
+    return locator.name ? `role=${locator.role} name=“${locator.name}”` : `role=${locator.role}`;
+  }
+  return `${locator.by}=“${locator.value}”`;
 }
 
 function messageFrom(cause: unknown): string {
