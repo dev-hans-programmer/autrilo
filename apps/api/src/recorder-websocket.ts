@@ -90,6 +90,7 @@ async function connectLiveSocket(
   let sentFrames = 0;
   let droppedFrames = 0;
   let inputCount = 0;
+  let inspectedElements = 0;
   let inputWindowStartedAt = Date.now();
   let inputWindowCount = 0;
   let inputQueue = Promise.resolve();
@@ -103,15 +104,23 @@ async function connectLiveSocket(
   });
 
   try {
-    const unsubscribe = await sessions.subscribeLiveView(scope, sessionId, (frame) => {
-      if (socket.readyState !== WebSocket.OPEN) return;
-      if (socket.bufferedAmount > 2 * 1024 * 1024) {
-        droppedFrames += 1;
-        return;
-      }
-      sentFrames += 1;
-      send({ type: "frame", ...frame });
-    });
+    const unsubscribe = await sessions.subscribeLiveView(
+      scope,
+      sessionId,
+      (frame) => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (socket.bufferedAmount > 2 * 1024 * 1024) {
+          droppedFrames += 1;
+          return;
+        }
+        sentFrames += 1;
+        send({ type: "frame", ...frame });
+      },
+      (element) => {
+        inspectedElements += 1;
+        send({ type: "element", ...element });
+      },
+    );
     if (!unsubscribe) {
       socket.close(1008, "Recorder session not found");
       return;
@@ -172,6 +181,7 @@ async function connectLiveSocket(
           sent_frames: sentFrames,
           dropped_frames: droppedFrames,
           input_count: inputCount,
+          inspected_elements: inspectedElements,
         },
         "Recorder live view disconnected",
       );

@@ -23,7 +23,7 @@ import { createRecorderRouter } from "./routes/recorder.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 import type { ArtifactContentReader } from "./artifact-reader.js";
 
-const version = "0.13.0";
+const version = "0.14.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
@@ -113,7 +113,7 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 13,
+      phase: 14,
     });
   });
 

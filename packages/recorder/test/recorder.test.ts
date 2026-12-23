@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   BrowserActionSnapshot,
   BrowserElementSnapshot,
+  BrowserElementHoverSnapshot,
   BrowserFrameContext,
+  BrowserLiveFrame,
   RecorderBrowser,
   RecorderBrowserFactory,
 } from "../src/browser.js";
@@ -147,7 +149,8 @@ describe("recorder session service", () => {
       "browser.ready",
       "action.recorded",
     ]);
-    const stopLiveView = await service.subscribeLiveView(scope, started.id, vi.fn());
+    const inspected = vi.fn();
+    const stopLiveView = await service.subscribeLiveView(scope, started.id, vi.fn(), inspected);
     await service.dispatchInput(scope, started.id, {
       type: "pointer",
       action: "down",
@@ -160,7 +163,12 @@ describe("recorder session service", () => {
       deltaY: 0,
       modifiers: 0,
     });
-    expect(factory.instances[0]?.inputs).toHaveLength(1);
+    await service.dispatchInput(scope, started.id, { type: "browser", action: "reload" });
+    await service.dispatchInput(scope, started.id, { type: "inspector", active: true });
+    expect(factory.instances[0]?.inputs).toHaveLength(3);
+    expect(inspected).toHaveBeenCalledWith(
+      expect.objectContaining({ target: expect.objectContaining({ confidence: "high" }) }),
+    );
     await stopLiveView?.();
 
     factory.instances[0]?.emitAction(action());
@@ -489,7 +497,14 @@ class FakeBrowser implements RecorderBrowser {
   async cancelAssertionPicker() {
     this.assertionPickerActive = false;
   }
-  async subscribeLiveView() {
+  async subscribeLiveView(
+    _frameListener: (frame: BrowserLiveFrame) => void,
+    elementListener: (element: BrowserElementHoverSnapshot) => void,
+  ) {
+    elementListener({
+      target: element(),
+      frame: { pageId: "page-1", url: this.url, name: "", isMainFrame: true },
+    });
     return async () => undefined;
   }
   async dispatchInput(input: RecorderLiveInput) {

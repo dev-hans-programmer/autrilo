@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
   RecorderEventListener,
+  RecorderLiveElementListener,
   RecorderLiveFrameListener,
   RecorderScope,
   RecorderSessionManager,
@@ -220,7 +221,12 @@ describe("recorder session API", () => {
       socket.on("message", (data) => {
         const message = JSON.parse(data.toString()) as { type: string };
         messages.push(message);
-        if (message.type === "frame") resolve();
+        if (
+          messages.some((item) => item.type === "frame") &&
+          messages.some((item) => item.type === "element")
+        ) {
+          resolve();
+        }
       });
       socket.once("error", reject);
     });
@@ -250,7 +256,11 @@ describe("recorder session API", () => {
     );
     await vi.waitFor(() => expect(manager.dispatchInput).toHaveBeenCalledTimes(1));
 
-    expect(messages.slice(0, 2).map((message) => message.type)).toEqual(["ready", "frame"]);
+    expect(messages.slice(0, 3).map((message) => message.type)).toEqual([
+      "ready",
+      "frame",
+      "element",
+    ]);
     expect(messages.filter((message) => message.type === "error")).toHaveLength(3);
     expect(manager.dispatchInput).toHaveBeenCalledWith(
       scope,
@@ -335,15 +345,52 @@ class FakeRecorderManager implements RecorderSessionManager {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-  async subscribeLiveView(_scope: RecorderScope, _id: string, listener: RecorderLiveFrameListener) {
+  async subscribeLiveView(
+    _scope: RecorderScope,
+    _id: string,
+    frameListener: RecorderLiveFrameListener,
+    elementListener: RecorderLiveElementListener,
+  ) {
     queueMicrotask(() =>
-      listener({
+      frameListener({
         sequence: 1,
         mimeType: "image/jpeg",
         data: "ZmFrZS1mcmFtZQ==",
         width: 1440,
         height: 900,
         timestamp: 1,
+      }),
+    );
+    queueMicrotask(() =>
+      elementListener({
+        target: {
+          primary: { by: "role", role: "button", name: "Add to cart" },
+          candidates: [
+            {
+              locator: { by: "role", role: "button", name: "Add to cart" },
+              score: 95,
+              unique: true,
+              source: "role",
+              reason: "Unique accessible role and name",
+            },
+          ],
+          confidence: "high",
+          fingerprint: {
+            tag: "button",
+            role: "button",
+            accessibleName: "Add to cart",
+            text: "Add to cart",
+            attributes: {},
+            cssPath: "button.add-to-cart",
+            sensitive: false,
+          },
+        },
+        frame: {
+          pageId: "page-1",
+          url: "https://store.example.com",
+          name: "",
+          isMainFrame: true,
+        },
       }),
     );
     return async () => undefined;

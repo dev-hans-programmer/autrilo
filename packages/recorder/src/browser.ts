@@ -40,6 +40,11 @@ export interface BrowserActionSnapshot {
   timestamp: string;
 }
 
+export interface BrowserElementHoverSnapshot {
+  target: BrowserElementSnapshot;
+  frame: BrowserFrameContext;
+}
+
 export type BrowserNavigationSnapshot = BrowserFrameContext;
 
 export interface BrowserLiveFrame {
@@ -56,7 +61,10 @@ export interface RecorderBrowser {
   navigate(url: string): Promise<void>;
   startAssertionPicker(): Promise<void>;
   cancelAssertionPicker(): Promise<void>;
-  subscribeLiveView(listener: (frame: BrowserLiveFrame) => void): Promise<() => Promise<void>>;
+  subscribeLiveView(
+    frameListener: (frame: BrowserLiveFrame) => void,
+    elementListener: (element: BrowserElementHoverSnapshot) => void,
+  ): Promise<() => Promise<void>>;
   dispatchInput(input: RecorderLiveInput): Promise<void>;
   close(): Promise<void>;
   onNavigated(listener: (navigation: BrowserNavigationSnapshot) => void): void;

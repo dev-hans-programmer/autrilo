@@ -10,6 +10,7 @@ import {
 import type {
   BrowserActionSnapshot,
   BrowserElementSnapshot,
+  BrowserElementHoverSnapshot,
   BrowserFrameContext,
   BrowserLiveFrame,
   RecorderBrowser,
@@ -17,6 +18,7 @@ import type {
 } from "./browser.js";
 
 const recorderBinding = "__flitsRecordAction";
+const recorderHoverBinding = "__flitsInspectElement";
 
 export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory {
   readonly mode = "embedded-stream" as const;
@@ -48,9 +50,11 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
   private readonly actionListeners = new Set<(action: BrowserActionSnapshot) => void>();
   private readonly closeListeners = new Set<() => void>();
   private readonly liveListeners = new Set<(frame: BrowserLiveFrame) => void>();
+  private readonly elementListeners = new Set<(element: BrowserElementHoverSnapshot) => void>();
   private cdpSession: CDPSession | undefined;
   private cdpPage: Page | undefined;
   private frameSequence = 0;
+  private liveInspectorActive = false;
 
   private constructor(
     private readonly context: BrowserContext,
@@ -78,8 +82,22 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
       for (const listener of recorder.actionListeners) listener(action);
       if (action.type === "assertText") void recorder.cancelAssertionPicker();
     });
+    await context.exposeBinding(recorderHoverBinding, (source, payload: unknown) => {
+      if (!isElementPayload(payload)) return;
+      recorder.activePage = source.page;
+      const element: BrowserElementHoverSnapshot = {
+        target: payload,
+        frame: recorder.frameContext(
+          source.page,
+          source.frame.url(),
+          source.frame.name(),
+          source.frame === source.page.mainFrame(),
+        ),
+      };
+      for (const listener of recorder.elementListeners) listener(element);
+    });
     await context.addInitScript({
-      content: `(() => { const __name = (target) => target; (${installRecorderBridge.toString()})(${JSON.stringify(recorderBinding)}); })();`,
+      content: `(() => { const __name = (target) => target; (${installRecorderBridge.toString()})(${JSON.stringify(recorderBinding)}, ${JSON.stringify(recorderHoverBinding)}); })();`,
     });
     context.on("page", (page) => recorder.attachPage(page, defaultTimeoutMs));
     const page = await context.newPage();
@@ -106,22 +124,41 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
   }
 
   async subscribeLiveView(
-    listener: (frame: BrowserLiveFrame) => void,
+    frameListener: (frame: BrowserLiveFrame) => void,
+    elementListener: (element: BrowserElementHoverSnapshot) => void,
   ): Promise<() => Promise<void>> {
-    this.liveListeners.add(listener);
+    this.liveListeners.add(frameListener);
+    this.elementListeners.add(elementListener);
     try {
       await this.ensureScreencast();
     } catch (error) {
-      this.liveListeners.delete(listener);
+      this.liveListeners.delete(frameListener);
+      this.elementListeners.delete(elementListener);
       throw error;
     }
     return async () => {
-      this.liveListeners.delete(listener);
-      if (this.liveListeners.size === 0) await this.stopScreencast();
+      this.liveListeners.delete(frameListener);
+      this.elementListeners.delete(elementListener);
+      if (this.liveListeners.size === 0) {
+        await this.setLiveInspector(false);
+        await this.stopScreencast();
+      }
     };
   }
 
   async dispatchInput(input: RecorderLiveInput): Promise<void> {
+    const page = this.activePage;
+    if (!page || page.isClosed()) throw new Error("Recorder browser has no active page");
+    if (input.type === "browser") {
+      if (input.action === "back") await page.goBack({ waitUntil: "domcontentloaded" });
+      else if (input.action === "forward") await page.goForward({ waitUntil: "domcontentloaded" });
+      else await page.reload({ waitUntil: "domcontentloaded" });
+      return;
+    }
+    if (input.type === "inspector") {
+      await this.setLiveInspector(input.active);
+      return;
+    }
     const session = await this.ensureScreencast();
     if (input.type === "text") {
       await session.send("Input.insertText", { text: input.text });
@@ -194,6 +231,24 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     );
   }
 
+  private async setLiveInspector(active: boolean): Promise<void> {
+    this.liveInspectorActive = active;
+    await Promise.all(
+      this.context.pages().flatMap((page) =>
+        page.frames().map((frame) =>
+          frame
+            .evaluate((enabled) => {
+              const setter = (window as unknown as Record<string, unknown>)[
+                "__flitsSetLiveInspector"
+              ] as ((value: boolean) => void) | undefined;
+              setter?.(enabled);
+            }, active)
+            .catch(() => undefined),
+        ),
+      ),
+    );
+  }
+
   private attachPage(page: Page, defaultTimeoutMs: number) {
     this.pageId(page);
     this.activePage = page;
@@ -201,6 +256,16 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     page.setDefaultNavigationTimeout(defaultTimeoutMs);
     if (this.liveListeners.size > 0) void this.restartScreencast();
     page.on("framenavigated", (frame) => {
+      if (this.liveInspectorActive) {
+        void frame
+          .evaluate(() => {
+            const setter = (window as unknown as Record<string, unknown>)[
+              "__flitsSetLiveInspector"
+            ] as ((value: boolean) => void) | undefined;
+            setter?.(true);
+          })
+          .catch(() => undefined);
+      }
       if (frame !== page.mainFrame() || frame.url() === "about:blank") return;
       this.activePage = page;
       const context = this.frameContext(page, frame.url(), frame.name(), true);
@@ -307,8 +372,6 @@ interface BrowserActionPayload {
 function isActionPayload(value: unknown): value is BrowserActionPayload {
   if (!value || typeof value !== "object") return false;
   const action = value as Partial<BrowserActionPayload>;
-  if (!action.target || typeof action.target !== "object") return false;
-  const target = action.target as Partial<BrowserElementSnapshot>;
   return (
     (action.type === "click" ||
       action.type === "fill" ||
@@ -318,6 +381,14 @@ function isActionPayload(value: unknown): value is BrowserActionPayload {
       (typeof action.value === "string" && action.value.length <= 10_000)) &&
     typeof action.sensitive === "boolean" &&
     typeof action.timestamp === "string" &&
+    isElementPayload(action.target)
+  );
+}
+
+function isElementPayload(value: unknown): value is BrowserElementSnapshot {
+  if (!value || typeof value !== "object") return false;
+  const target = value as Partial<BrowserElementSnapshot>;
+  return (
     typeof target.tag === "string" &&
     target.tag.length <= 80 &&
     typeof target.cssPath === "string" &&
@@ -326,29 +397,55 @@ function isActionPayload(value: unknown): value is BrowserActionPayload {
   );
 }
 
-function installRecorderBridge(bindingName: string) {
+function installRecorderBridge(bindingName: string, hoverBindingName: string) {
   const recorderWindow = window as unknown as Record<string, unknown>;
   if (recorderWindow.__flitsRecorderInstalled) return;
   recorderWindow.__flitsRecorderInstalled = true;
   const pendingInputs = new WeakMap<Element, number>();
   let assertionPickerActive = false;
+  let liveInspectorActive = false;
   let pickerOverlay: HTMLDivElement | null = null;
+  let lastInspectedElement: Element | null = null;
+  let inspectionTimer = 0;
+
+  const updateInspectionMode = () => {
+    document.documentElement.style.cursor = assertionPickerActive
+      ? "crosshair"
+      : liveInspectorActive
+        ? "help"
+        : "";
+    if (!assertionPickerActive && !liveInspectorActive) {
+      pickerOverlay?.remove();
+      pickerOverlay = null;
+      lastInspectedElement = null;
+      if (inspectionTimer) window.clearTimeout(inspectionTimer);
+    }
+  };
 
   const setAssertionPicker = (active: boolean) => {
     assertionPickerActive = active;
-    document.documentElement.style.cursor = active ? "crosshair" : "";
-    if (!active) {
-      pickerOverlay?.remove();
-      pickerOverlay = null;
-    }
+    updateInspectionMode();
   };
   recorderWindow.__flitsSetAssertionPicker = setAssertionPicker;
+
+  const setLiveInspector = (active: boolean) => {
+    liveInspectorActive = active;
+    updateInspectionMode();
+  };
+  recorderWindow.__flitsSetLiveInspector = setLiveInspector;
 
   const emit = (payload: BrowserActionPayload) => {
     const binding = recorderWindow[bindingName] as
       ((value: BrowserActionPayload) => Promise<unknown>) | undefined;
     if (!binding) return;
     void binding(payload).catch(() => undefined);
+  };
+
+  const emitInspectedElement = (element: Element) => {
+    const binding = recorderWindow[hoverBindingName] as
+      ((value: BrowserElementSnapshot) => Promise<unknown>) | undefined;
+    if (!binding) return;
+    void binding(snapshot(element)).catch(() => undefined);
   };
 
   const elementFrom = (event: Event): Element | null => {
@@ -570,7 +667,7 @@ function installRecorderBridge(bindingName: string) {
   document.addEventListener(
     "pointermove",
     (event) => {
-      if (!assertionPickerActive) return;
+      if (!assertionPickerActive && !liveInspectorActive) return;
       const element = elementFrom(event);
       if (!element || element === pickerOverlay) return;
       pickerOverlay ??= document.createElement("div");
@@ -579,19 +676,24 @@ function installRecorderBridge(bindingName: string) {
           position: "fixed",
           pointerEvents: "none",
           zIndex: "2147483647",
-          border: "2px solid #7c5cff",
-          background: "rgba(124, 92, 255, 0.12)",
           borderRadius: "4px",
         });
         document.documentElement.append(pickerOverlay);
       }
       const box = element.getBoundingClientRect();
       Object.assign(pickerOverlay.style, {
+        border: assertionPickerActive ? "2px solid #7c5cff" : "2px solid #4f8cff",
+        background: assertionPickerActive ? "rgba(124, 92, 255, 0.12)" : "rgba(79, 140, 255, 0.12)",
         left: `${box.left}px`,
         top: `${box.top}px`,
         width: `${box.width}px`,
         height: `${box.height}px`,
       });
+      if (liveInspectorActive && element !== lastInspectedElement) {
+        lastInspectedElement = element;
+        if (inspectionTimer) window.clearTimeout(inspectionTimer);
+        inspectionTimer = window.setTimeout(() => emitInspectedElement(element), 80);
+      }
     },
     true,
   );

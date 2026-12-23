@@ -5,8 +5,10 @@ import type {
   RecorderEvent,
   RecorderEventType,
   RecorderLiveInput,
+  RecordedFrame,
   RecordedStep,
   RecordedStepListResponse,
+  RecordedTarget,
   RecorderSession,
   RecorderViewport,
   WorkflowDefinition,
@@ -15,6 +17,7 @@ import type {
 import type {
   BrowserActionSnapshot,
   BrowserFrameContext,
+  BrowserElementHoverSnapshot,
   BrowserLiveFrame,
   RecorderBrowser,
   RecorderBrowserFactory,
@@ -40,6 +43,10 @@ export interface StartRecorderSessionInput extends RecorderScope {
 
 export type RecorderEventListener = (event: RecorderEvent) => void;
 export type RecorderLiveFrameListener = (frame: BrowserLiveFrame) => void;
+export type RecorderLiveElementListener = (element: {
+  target: RecordedTarget;
+  frame: RecordedFrame;
+}) => void;
 
 export interface RecorderSessionManager {
   start(input: StartRecorderSessionInput): Promise<RecorderSession>;
@@ -55,7 +62,8 @@ export interface RecorderSessionManager {
   subscribeLiveView(
     scope: RecorderScope,
     sessionId: string,
-    listener: RecorderLiveFrameListener,
+    frameListener: RecorderLiveFrameListener,
+    elementListener: RecorderLiveElementListener,
   ): Promise<(() => Promise<void>) | null>;
   dispatchInput(
     scope: RecorderScope,
@@ -368,14 +376,22 @@ export class RecorderSessionService implements RecorderSessionManager {
   async subscribeLiveView(
     scope: RecorderScope,
     sessionId: string,
-    listener: RecorderLiveFrameListener,
+    frameListener: RecorderLiveFrameListener,
+    elementListener: RecorderLiveElementListener,
   ): Promise<(() => Promise<void>) | null> {
     const managed = this.scoped(scope, sessionId);
     if (!managed) return null;
     if (!isActive(managed.value.status) || !managed.browser) {
       throw new RecorderSessionError("INVALID_STATE", "The recorder browser is not active");
     }
-    return managed.browser.subscribeLiveView(listener);
+    return managed.browser.subscribeLiveView(
+      frameListener,
+      (element: BrowserElementHoverSnapshot) =>
+        elementListener({
+          target: createRecordedTarget(element.target, false),
+          frame: element.frame,
+        }),
+    );
   }
 
   async dispatchInput(

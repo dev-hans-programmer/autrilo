@@ -2828,7 +2828,7 @@ td code {
 }
 .browser-stage-chrome {
   display: grid;
-  grid-template-columns: 7px 7px 7px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 6px;
   height: 39px;
   align-items: center;
@@ -2838,17 +2838,41 @@ td code {
   border-radius: 9px 9px 0 0;
   background: #fff;
 }
-.browser-stage-chrome > span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #e76a75;
+.browser-stage-controls {
+  display: flex;
+  gap: 3px;
 }
-.browser-stage-chrome > span:nth-child(2) {
-  background: #e6b34d;
+.browser-stage-controls button,
+.browser-inspector-toggle {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #778194;
+  background: transparent;
 }
-.browser-stage-chrome > span:nth-child(3) {
-  background: #4eb987;
+.browser-stage-controls button {
+  width: 24px;
+  padding: 0;
+}
+.browser-stage-controls button:first-child .icon {
+  transform: rotate(180deg);
+}
+.browser-stage-controls button:hover,
+.browser-inspector-toggle:hover,
+.browser-inspector-toggle.is-active {
+  border-color: #dcdff0;
+  color: #5659c8;
+  background: #f2f2ff;
+}
+.browser-inspector-toggle {
+  gap: 4px;
+  padding: 0 7px;
+  font-size: 7px;
+  font-weight: 800;
+  text-transform: uppercase;
 }
 .browser-stage-chrome code {
   overflow: hidden;
@@ -2982,6 +3006,52 @@ td code {
   color: #ffced3;
   background: #6a2932;
   font-size: 8px;
+}
+.live-element-inspector {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  width: min(300px, calc(100% - 20px));
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid rgb(125 155 255 / 55%);
+  border-radius: 6px;
+  color: #dfe6f7;
+  background: rgb(21 28 42 / 94%);
+  text-align: left;
+  box-shadow: 0 7px 24px rgb(0 0 0 / 30%);
+  pointer-events: none;
+}
+.live-element-inspector header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #8fa3c8;
+  font-size: 7px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.live-element-inspector strong {
+  overflow: hidden;
+  color: #fff;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-element-inspector code {
+  overflow: hidden;
+  color: #aeb9ff;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-element-inspector small {
+  overflow: hidden;
+  color: #8290a8;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .browser-link-graphic {
   display: flex;

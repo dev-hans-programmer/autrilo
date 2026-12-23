@@ -6,6 +6,8 @@ import type {
   RecorderSession,
   RecorderSessionStatus,
   RecorderWorkflowPreview,
+  RecordedFrame,
+  RecordedTarget,
 } from "@flits/contracts";
 import {
   useEffect,
@@ -367,7 +369,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">EMBEDDED BROWSER · R6</span>
+            <span className="recorder-beta">LIVE INSPECTOR · R6.4</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -571,6 +573,11 @@ function EmbeddedBrowser({ session, active }: { session: RecorderSession; active
     "disconnected",
   );
   const [liveError, setLiveError] = useState("");
+  const [inspectorActive, setInspectorActive] = useState(false);
+  const [inspectedElement, setInspectedElement] = useState<{
+    target: RecordedTarget;
+    frame: RecordedFrame;
+  } | null>(null);
   const interactive = session.status === "recording";
 
   useEffect(() => {
@@ -602,6 +609,8 @@ function EmbeddedBrowser({ session, active }: { session: RecorderSession; active
       const message = parseRecorderLiveMessage(event.data);
       if (message?.type === "frame") {
         setFrame(`data:${message.mimeType};base64,${message.data}`);
+      } else if (message?.type === "element") {
+        setInspectedElement({ target: message.target, frame: message.frame });
       } else if (message?.type === "error") {
         setLiveError(message.message);
       }
@@ -610,6 +619,8 @@ function EmbeddedBrowser({ session, active }: { session: RecorderSession; active
     socket.addEventListener("error", () => current && setLiveError("Live browser connection lost"));
     return () => {
       current = false;
+      setInspectorActive(false);
+      setInspectedElement(null);
       socketRef.current = null;
       socket.close();
     };
@@ -676,13 +687,51 @@ function EmbeddedBrowser({ session, active }: { session: RecorderSession; active
     });
   }
 
+  function toggleInspector() {
+    const active = !inspectorActive;
+    setInspectorActive(active);
+    if (!active) setInspectedElement(null);
+    send({ type: "inspector", active });
+  }
+
   return (
     <main className="recorder-browser-stage">
       <div className="browser-stage-chrome">
-        <span />
-        <span />
-        <span />
+        <div className="browser-stage-controls">
+          <button
+            aria-label="Back"
+            disabled={!interactive}
+            onClick={() => send({ type: "browser", action: "back" })}
+            type="button"
+          >
+            <Icon name="chevron" size={12} />
+          </button>
+          <button
+            aria-label="Forward"
+            disabled={!interactive}
+            onClick={() => send({ type: "browser", action: "forward" })}
+            type="button"
+          >
+            <Icon name="chevron" size={12} />
+          </button>
+          <button
+            aria-label="Reload"
+            disabled={!interactive}
+            onClick={() => send({ type: "browser", action: "reload" })}
+            type="button"
+          >
+            <Icon name="refresh" size={12} />
+          </button>
+        </div>
         <code>{session.currentUrl ?? "Launching browser…"}</code>
+        <button
+          className={`browser-inspector-toggle${inspectorActive ? " is-active" : ""}`}
+          disabled={!interactive}
+          onClick={toggleInspector}
+          type="button"
+        >
+          <Icon name="search" size={11} /> Inspect
+        </button>
         <i className={`live-view-state live-view-state--${liveState}`}>{liveState}</i>
       </div>
       <div className="browser-stage-body browser-stage-body--live">
@@ -733,6 +782,32 @@ function EmbeddedBrowser({ session, active }: { session: RecorderSession; active
               </div>
             )}
             {!interactive && <span className="live-browser-paused">Interaction paused</span>}
+            {inspectorActive && inspectedElement && (
+              <div className="live-element-inspector">
+                <header>
+                  <span>
+                    {inspectedElement.target.fingerprint.tag}
+                    {inspectedElement.target.fingerprint.role
+                      ? ` · ${inspectedElement.target.fingerprint.role}`
+                      : ""}
+                  </span>
+                  <i
+                    className={`locator-confidence locator-confidence--${inspectedElement.target.confidence}`}
+                  >
+                    {inspectedElement.target.confidence}
+                  </i>
+                </header>
+                <strong>
+                  {inspectedElement.target.fingerprint.accessibleName ??
+                    inspectedElement.target.fingerprint.text ??
+                    "Unnamed element"}
+                </strong>
+                <code>{locatorLabel(inspectedElement.target.primary)}</code>
+                {!inspectedElement.frame.isMainFrame && (
+                  <small>Frame: {inspectedElement.frame.name || inspectedElement.frame.url}</small>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="live-browser-finished">

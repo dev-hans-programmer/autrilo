@@ -77,6 +77,8 @@ export const recorderLiveInputSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.literal("text"), text: z.string().min(1).max(1_000) }).strict(),
+  z.object({ type: z.literal("browser"), action: z.enum(["back", "forward", "reload"]) }).strict(),
+  z.object({ type: z.literal("inspector"), active: z.boolean() }).strict(),
 ]);
 
 export const recorderLiveServerMessageSchema = z.discriminatedUnion("type", [
@@ -85,6 +87,13 @@ export const recorderLiveServerMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("ready"),
       viewport: recorderViewportSchema,
       currentUrl: z.string().max(2048),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("element"),
+      target: z.lazy(() => recordedTargetSchema),
+      frame: z.lazy(() => recordedFrameSchema),
     })
     .strict(),
   z
