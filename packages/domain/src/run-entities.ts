@@ -1,3 +1,6 @@
+import type { DatasetDefinition } from "@flits/dataset";
+import type { WorkflowDefinition } from "@flits/workflow";
+
 export type RunStatus =
   "pending" | "queued" | "accepted" | "running" | "succeeded" | "failed" | "cancelled";
 
@@ -84,5 +87,67 @@ export interface RunDispatch {
   projectId: string;
   attempt: number;
 }
-import type { DatasetDefinition } from "@flits/dataset";
-import type { WorkflowDefinition } from "@flits/workflow";
+
+export type RunAttemptStatus = "running" | "succeeded" | "failed";
+
+export interface RunAttempt {
+  id: string;
+  runId: string;
+  organizationId: string;
+  projectId: string;
+  caseIndex: number;
+  datasetRowIndex: number | null;
+  attemptNumber: number;
+  status: RunAttemptStatus;
+  workerId: string;
+  outputs: Record<string, string>;
+  errorCode: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface RunStepResult {
+  id: string;
+  attemptId: string;
+  runId: string;
+  organizationId: string;
+  projectId: string;
+  stepId: string;
+  stepIndex: number;
+  stepType: string;
+  status: "succeeded" | "failed";
+  output: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+}
+
+export interface RunArtifact {
+  id: string;
+  attemptId: string;
+  runId: string;
+  organizationId: string;
+  projectId: string;
+  stepId: string | null;
+  name: string;
+  kind: "screenshot";
+  contentType: string;
+  storageKey: string;
+  byteSize: number;
+  checksum: string;
+  createdAt: string;
+}
+
+export interface RunAttemptDetails extends RunAttempt {
+  steps: RunStepResult[];
+  artifacts: RunArtifact[];
+}
+
+export interface RunExecutionDetails {
+  runId: string;
+  status: RunStatus;
+  attempts: RunAttemptDetails[];
+}

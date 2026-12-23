@@ -18,7 +18,9 @@ Dataset authoring adds `dataset.validate` and `dataset.publish` spans. Published
 
 Run orchestration adds a `run.trigger` API span and a `run.accept` worker span. They carry tenant, run, job and worker identifiers. Structured `run.outbox.*`, `run.accepted`, `run.job.failed` and `run.worker.error` events make the database-to-queue boundary diagnosable. Run IDs and job IDs remain in traces and logs, not metric labels.
 
-Later execution phases will add `attempt_id`, `step_id` and `artifact_id` where relevant.
+Browser execution adds `run.attempt` and reconstructed `run.step` spans carrying run, attempt, case, step, worker and outcome fields. Attempt, step and artifact records retain timings, bounded failure details, output metadata and content checksums. Browser readiness is checked independently from PostgreSQL and Redis.
+
+Later phases will add artifact delivery traces and richer browser performance measurements.
 
 ## Error and performance diagnosis
 

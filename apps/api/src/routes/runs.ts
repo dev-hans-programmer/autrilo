@@ -74,6 +74,15 @@ export function createRunRouter(service: RunService, outbox: RunOutboxDispatcher
     );
   });
 
+  router.get(`${collection}/:runId/execution`, async (request, response) => {
+    response.status(200).json(
+      await service.getRunExecution({
+        ...runScope(request),
+        runId: identifierSchema.parse(request.params.runId),
+      }),
+    );
+  });
+
   return router;
 }
 

@@ -5,6 +5,11 @@ const booleanFromEnvironment = z
   .default("false")
   .transform((value) => value === "true");
 
+const trueByDefaultBoolean = z
+  .enum(["true", "false"])
+  .default("true")
+  .transform((value) => value === "true");
+
 const commonEnvironmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -28,6 +33,19 @@ const workerEnvironmentSchema = commonEnvironmentSchema.extend({
   WORKER_HEALTH_PORT: z.coerce.number().int().positive().max(65_535).default(3001),
   WORKER_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().positive().default(10_000),
   WORKER_RUN_CONCURRENCY: z.coerce.number().int().positive().max(100).default(2),
+  WORKER_BROWSER_HEADLESS: trueByDefaultBoolean,
+  WORKER_BROWSER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
+  ARTIFACT_STORE: z.enum(["object", "filesystem"]).default("object"),
+  ARTIFACT_ROOT: z.string().min(1).default("./data/artifacts"),
+  OBJECT_STORAGE_ENDPOINT: z.url().default("http://127.0.0.1:9000"),
+  OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
+  OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
+  OBJECT_STORAGE_BUCKET: z
+    .string()
+    .min(3)
+    .max(63)
+    .regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/)
+    .default("flits-artifacts"),
 });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
@@ -68,5 +86,13 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv = process.env) {
     healthPort: parsed.WORKER_HEALTH_PORT,
     heartbeatIntervalMs: parsed.WORKER_HEARTBEAT_INTERVAL_MS,
     runConcurrency: parsed.WORKER_RUN_CONCURRENCY,
+    browserHeadless: parsed.WORKER_BROWSER_HEADLESS,
+    browserTimeoutMs: parsed.WORKER_BROWSER_TIMEOUT_MS,
+    artifactStore: parsed.ARTIFACT_STORE,
+    artifactRoot: parsed.ARTIFACT_ROOT,
+    objectStorageEndpoint: parsed.OBJECT_STORAGE_ENDPOINT,
+    objectStorageAccessKey: parsed.OBJECT_STORAGE_ACCESS_KEY,
+    objectStorageSecretKey: parsed.OBJECT_STORAGE_SECRET_KEY,
+    objectStorageBucket: parsed.OBJECT_STORAGE_BUCKET,
   } as const;
 }

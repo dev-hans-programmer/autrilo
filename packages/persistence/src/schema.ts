@@ -336,6 +336,113 @@ export const runSnapshots = pgTable(
   ],
 );
 
+export const runAttempts = pgTable(
+  "run_attempts",
+  {
+    id: uuid("id").primaryKey(),
+    runId: uuid("run_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    caseIndex: integer("case_index").notNull(),
+    datasetRowIndex: integer("dataset_row_index"),
+    attemptNumber: integer("attempt_number").notNull(),
+    status: varchar("status", { length: 32 }).notNull(),
+    workerId: varchar("worker_id", { length: 255 }).notNull(),
+    outputs: jsonb("outputs").$type<Record<string, string>>().notNull().default({}),
+    errorCode: varchar("error_code", { length: 120 }),
+    errorMessage: varchar("error_message", { length: 2_000 }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    unique("run_attempts_scope_id_unique").on(
+      table.organizationId,
+      table.projectId,
+      table.runId,
+      table.id,
+    ),
+    uniqueIndex("run_attempts_case_number_unique").on(
+      table.runId,
+      table.caseIndex,
+      table.attemptNumber,
+    ),
+    index("run_attempts_run_case_idx").on(table.runId, table.caseIndex, table.attemptNumber),
+    foreignKey({
+      name: "run_attempts_run_scope_fk",
+      columns: [table.organizationId, table.projectId, table.runId],
+      foreignColumns: [runs.organizationId, runs.projectId, runs.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const runStepResults = pgTable(
+  "run_step_results",
+  {
+    id: uuid("id").primaryKey(),
+    attemptId: uuid("attempt_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    stepId: varchar("step_id", { length: 80 }).notNull(),
+    stepIndex: integer("step_index").notNull(),
+    stepType: varchar("step_type", { length: 80 }).notNull(),
+    status: varchar("status", { length: 32 }).notNull(),
+    output: varchar("output", { length: 10_000 }),
+    errorCode: varchar("error_code", { length: 120 }),
+    errorMessage: varchar("error_message", { length: 2_000 }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("run_step_results_attempt_index_unique").on(table.attemptId, table.stepIndex),
+    index("run_step_results_run_attempt_idx").on(table.runId, table.attemptId, table.stepIndex),
+    foreignKey({
+      name: "run_step_results_attempt_scope_fk",
+      columns: [table.organizationId, table.projectId, table.runId, table.attemptId],
+      foreignColumns: [
+        runAttempts.organizationId,
+        runAttempts.projectId,
+        runAttempts.runId,
+        runAttempts.id,
+      ],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const runArtifacts = pgTable(
+  "run_artifacts",
+  {
+    id: uuid("id").primaryKey(),
+    attemptId: uuid("attempt_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    stepId: varchar("step_id", { length: 80 }),
+    name: varchar("name", { length: 120 }).notNull(),
+    kind: varchar("kind", { length: 80 }).notNull(),
+    contentType: varchar("content_type", { length: 255 }).notNull(),
+    storageKey: varchar("storage_key", { length: 1_000 }).notNull(),
+    byteSize: integer("byte_size").notNull(),
+    checksum: varchar("checksum", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("run_artifacts_storage_key_unique").on(table.storageKey),
+    index("run_artifacts_run_attempt_idx").on(table.runId, table.attemptId, table.createdAt),
+    foreignKey({
+      name: "run_artifacts_attempt_scope_fk",
+      columns: [table.organizationId, table.projectId, table.runId, table.attemptId],
+      foreignColumns: [
+        runAttempts.organizationId,
+        runAttempts.projectId,
+        runAttempts.runId,
+        runAttempts.id,
+      ],
+    }).onDelete("restrict"),
+  ],
+);
+
 export const outboxEvents = pgTable(
   "outbox_events",
   {
@@ -401,6 +508,9 @@ export const schema = {
   datasetVersions,
   runs,
   runSnapshots,
+  runAttempts,
+  runStepResults,
+  runArtifacts,
   outboxEvents,
   auditEvents,
 };

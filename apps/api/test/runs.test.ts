@@ -6,6 +6,7 @@ import {
   organizationSchema,
   projectSchema,
   runCreationSchema,
+  runExecutionDetailsSchema,
   runListResponseSchema,
   workflowPublicationSchema,
   workflowSchema,
@@ -109,6 +110,10 @@ describe("run orchestration API", () => {
       queueJobId: `run-${creation.run.id}`,
     });
     expect(fetched.snapshot).toEqual(creation.snapshot);
+    const execution = runExecutionDetailsSchema.parse(
+      (await request(app).get(`${runPath}/${creation.run.id}/execution`).expect(200)).body,
+    );
+    expect(execution).toEqual({ runId: creation.run.id, status: "queued", attempts: [] });
     expect(repository.auditEvents.at(-1)?.action).toBe("run.triggered");
   });
 

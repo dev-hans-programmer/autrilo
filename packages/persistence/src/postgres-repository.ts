@@ -19,10 +19,14 @@ import type {
   PublishWorkflowRecord,
   RegisterApplicationRecord,
   Run,
+  RunArtifact,
+  RunAttempt,
   RunCreation,
   RunDispatch,
+  RunExecutionDetails,
   RunScope,
   RunSnapshot,
+  RunStepResult,
   CreateRunRecord,
   UpdateWorkflowDraftRecord,
   UpdateDatasetDraftRecord,
@@ -48,8 +52,11 @@ import {
   organizations,
   outboxEvents,
   projects,
+  runArtifacts,
+  runAttempts,
   runs,
   runSnapshots,
+  runStepResults,
   schema,
   workflows,
   workflowVersions,
@@ -847,6 +854,145 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     return existing[0] ? fromRunRow(existing[0]) : null;
   }
 
+  async claimRunExecution(input: {
+    organizationId: string;
+    projectId: string;
+    runId: string;
+    workerId: string;
+    startedAt: string;
+    attempts: RunAttempt[];
+  }): Promise<RunCreation | null> {
+    return this.database.transaction(async (transaction) => {
+      const startedAt = new Date(input.startedAt);
+      const claimed = await transaction
+        .update(runs)
+        .set({ status: "running", workerId: input.workerId, startedAt })
+        .where(
+          and(
+            eq(runs.id, input.runId),
+            eq(runs.organizationId, input.organizationId),
+            eq(runs.projectId, input.projectId),
+            eq(runs.status, "accepted"),
+          ),
+        )
+        .returning();
+      if (!claimed[0]) return null;
+      await transaction.insert(runAttempts).values(input.attempts.map(toRunAttemptRow));
+      const snapshots = await transaction
+        .select()
+        .from(runSnapshots)
+        .where(eq(runSnapshots.runId, input.runId))
+        .limit(1);
+      if (!snapshots[0]) throw new Error("Run snapshot is missing");
+      return {
+        run: fromRunRow(claimed[0]),
+        snapshot: fromRunSnapshotRow(snapshots[0]),
+        created: false,
+      };
+    });
+  }
+
+  async completeRunAttempt(input: {
+    attempt: RunAttempt;
+    steps: RunStepResult[];
+    artifacts: RunArtifact[];
+  }): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      const updated = await transaction
+        .update(runAttempts)
+        .set({
+          status: input.attempt.status,
+          outputs: input.attempt.outputs,
+          errorCode: input.attempt.errorCode,
+          errorMessage: input.attempt.errorMessage,
+          finishedAt: input.attempt.finishedAt ? new Date(input.attempt.finishedAt) : null,
+        })
+        .where(
+          and(
+            eq(runAttempts.id, input.attempt.id),
+            eq(runAttempts.runId, input.attempt.runId),
+            eq(runAttempts.status, "running"),
+          ),
+        )
+        .returning({ id: runAttempts.id });
+      if (!updated[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Run attempt not found");
+      if (input.steps.length > 0) {
+        await transaction.insert(runStepResults).values(input.steps.map(toRunStepResultRow));
+      }
+      if (input.artifacts.length > 0) {
+        await transaction.insert(runArtifacts).values(input.artifacts.map(toRunArtifactRow));
+      }
+    });
+  }
+
+  async completeRun(input: {
+    runId: string;
+    status: "succeeded" | "failed";
+    finishedAt: string;
+  }): Promise<Run | null> {
+    const updated = await this.database
+      .update(runs)
+      .set({ status: input.status, finishedAt: new Date(input.finishedAt) })
+      .where(and(eq(runs.id, input.runId), eq(runs.status, "running")))
+      .returning();
+    if (updated[0]) return fromRunRow(updated[0]);
+    const existing = await this.database
+      .select()
+      .from(runs)
+      .where(eq(runs.id, input.runId))
+      .limit(1);
+    return existing[0] ? fromRunRow(existing[0]) : null;
+  }
+
+  async getRunExecution(scope: RunScope & { runId: string }): Promise<RunExecutionDetails | null> {
+    const runRows = await this.database
+      .select()
+      .from(runs)
+      .where(
+        and(
+          eq(runs.id, scope.runId),
+          eq(runs.organizationId, scope.organizationId),
+          eq(runs.projectId, scope.projectId),
+        ),
+      )
+      .limit(1);
+    if (!runRows[0]) return null;
+    const attemptRows = await this.database
+      .select()
+      .from(runAttempts)
+      .where(eq(runAttempts.runId, scope.runId))
+      .orderBy(asc(runAttempts.caseIndex), asc(runAttempts.attemptNumber));
+    const attemptIds = attemptRows.map((attempt) => attempt.id);
+    const [stepRows, artifactRows] =
+      attemptIds.length === 0
+        ? [[], []]
+        : await Promise.all([
+            this.database
+              .select()
+              .from(runStepResults)
+              .where(inArray(runStepResults.attemptId, attemptIds))
+              .orderBy(asc(runStepResults.stepIndex)),
+            this.database
+              .select()
+              .from(runArtifacts)
+              .where(inArray(runArtifacts.attemptId, attemptIds))
+              .orderBy(asc(runArtifacts.createdAt)),
+          ]);
+    return {
+      runId: scope.runId,
+      status: fromRunRow(runRows[0]).status,
+      attempts: attemptRows.map((attemptRow) => ({
+        ...fromRunAttemptRow(attemptRow),
+        steps: stepRows
+          .filter((step) => step.attemptId === attemptRow.id)
+          .map(fromRunStepResultRow),
+        artifacts: artifactRows
+          .filter((artifact) => artifact.attemptId === attemptRow.id)
+          .map(fromRunArtifactRow),
+      })),
+    };
+  }
+
   async isReady(): Promise<boolean> {
     try {
       await this.database.execute(sql`select 1`);
@@ -930,6 +1076,26 @@ function toRunSnapshotRow(value: RunSnapshot) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
 
+function toRunAttemptRow(value: RunAttempt) {
+  return {
+    ...value,
+    startedAt: new Date(value.startedAt),
+    finishedAt: value.finishedAt ? new Date(value.finishedAt) : null,
+  };
+}
+
+function toRunStepResultRow(value: RunStepResult) {
+  return {
+    ...value,
+    startedAt: new Date(value.startedAt),
+    finishedAt: new Date(value.finishedAt),
+  };
+}
+
+function toRunArtifactRow(value: RunArtifact) {
+  return { ...value, createdAt: new Date(value.createdAt) };
+}
+
 function toAuditRow(value: RegisterApplicationRecord["auditEvent"]) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
@@ -994,6 +1160,32 @@ function fromRunRow(value: typeof runs.$inferSelect): Run {
 
 function fromRunSnapshotRow(value: typeof runSnapshots.$inferSelect): RunSnapshot {
   return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
+function fromRunAttemptRow(value: typeof runAttempts.$inferSelect): RunAttempt {
+  return {
+    ...value,
+    status: value.status as RunAttempt["status"],
+    startedAt: value.startedAt.toISOString(),
+    finishedAt: value.finishedAt?.toISOString() ?? null,
+  };
+}
+
+function fromRunStepResultRow(value: typeof runStepResults.$inferSelect): RunStepResult {
+  return {
+    ...value,
+    status: value.status as RunStepResult["status"],
+    startedAt: value.startedAt.toISOString(),
+    finishedAt: value.finishedAt.toISOString(),
+  };
+}
+
+function fromRunArtifactRow(value: typeof runArtifacts.$inferSelect): RunArtifact {
+  return {
+    ...value,
+    kind: value.kind as RunArtifact["kind"],
+    createdAt: value.createdAt.toISOString(),
+  };
 }
 
 function mapDatabaseError(error: unknown, conflictMessage: string): Error {

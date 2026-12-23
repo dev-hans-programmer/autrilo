@@ -5,7 +5,10 @@ import { createLogger, getMeter, getTracer, SpanStatusCode } from "@flits/observ
 import { PostgresControlPlaneRepository } from "@flits/persistence";
 import { startRunQueueWorker } from "@flits/queue";
 
+import { FileArtifactStore, ObjectArtifactStore } from "./artifact-store.js";
 import { startHealthServer } from "./health-server.js";
+import { PlaywrightSessionFactory } from "./playwright-session.js";
+import { EnvironmentSecretProvider, RunExecutor } from "./run-executor.js";
 
 export function startWorker(config: WorkerConfig) {
   const logger = createLogger({
@@ -20,6 +23,32 @@ export function startWorker(config: WorkerConfig) {
     connectionString: config.databaseUrl,
     maxConnections: config.databasePoolMax,
     connectionTimeoutMillis: config.databaseConnectionTimeoutMs,
+  });
+  const browsers = new PlaywrightSessionFactory({
+    headless: config.browserHeadless,
+    defaultTimeoutMs: config.browserTimeoutMs,
+  });
+  const artifactStore =
+    config.artifactStore === "filesystem"
+      ? new FileArtifactStore(config.artifactRoot)
+      : new ObjectArtifactStore({
+          endpoint: config.objectStorageEndpoint,
+          accessKey: config.objectStorageAccessKey,
+          secretKey: config.objectStorageSecretKey,
+          bucket: config.objectStorageBucket,
+        });
+  const executor = new RunExecutor(
+    repository,
+    browsers,
+    artifactStore,
+    new EnvironmentSecretProvider(),
+    workerId,
+  );
+  void artifactStore.initialize().catch((error) => {
+    logger.warn(
+      { event: "artifact.store.initialization.failed", error },
+      "Artifact store unavailable",
+    );
   });
   const runWorker = startRunQueueWorker({
     redisUrl: config.redisUrl,
@@ -43,6 +72,23 @@ export function startWorker(config: WorkerConfig) {
           logger.info(
             { event: "run.accepted", runId: data.runId, jobId: job.id, workerId },
             "Run accepted by worker",
+          );
+          let status: "succeeded" | "failed" | "ignored";
+          try {
+            status = await executor.execute(data);
+          } catch (error) {
+            await repository
+              .completeRun({
+                runId: data.runId,
+                status: "failed",
+                finishedAt: new Date().toISOString(),
+              })
+              .catch(() => null);
+            throw error;
+          }
+          logger.info(
+            { event: "run.execution.completed", runId: data.runId, jobId: job.id, status },
+            "Run execution completed",
           );
         } catch (error) {
           span.recordException(error instanceof Error ? error : new Error("Run accept failed"));
@@ -70,17 +116,20 @@ export function startWorker(config: WorkerConfig) {
     host: config.healthHost,
     port: config.healthPort,
     async readiness() {
-      const [databaseReady, queueReady] = await Promise.all([
+      const [databaseReady, queueReady, browserReady, artifactStoreReady] = await Promise.all([
         repository.isReady(),
         Promise.race([
           runWorker.waitUntilReady().then(() => true),
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1_000)),
         ]).catch(() => false),
+        browsers.isReady(),
+        artifactStore.isReady(),
       ]);
       return {
         database: databaseReady ? "ok" : "unavailable",
         queue: queueReady ? "ok" : "unavailable",
-        browser: "not_configured",
+        browser: browserReady ? "ok" : "unavailable",
+        artifactStore: artifactStoreReady ? "ok" : "unavailable",
       };
     },
   });
@@ -104,6 +153,7 @@ export function startWorker(config: WorkerConfig) {
     async close() {
       clearInterval(heartbeat);
       await runWorker.close();
+      await browsers.close();
       await repository.close();
       await healthServer.close();
       logger.info({ event: "worker.stopped" }, "Worker stopped");

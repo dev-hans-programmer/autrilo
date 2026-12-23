@@ -34,7 +34,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: flits

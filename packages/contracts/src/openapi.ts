@@ -34,6 +34,7 @@ import {
 } from "./workflows.js";
 import {
   runCreationSchema,
+  runExecutionDetailsSchema,
   runListResponseSchema,
   runManifestSchema,
   runSchema,
@@ -85,8 +86,8 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.5.0",
-    description: "Tenant-scoped authoring and asynchronous automation run orchestration.",
+    version: "0.6.0",
+    description: "Tenant-scoped authoring, orchestration and browser execution results.",
   },
   servers: [{ url: "/api/v1" }],
   paths: {
@@ -362,6 +363,17 @@ export const openApiDocument = {
         },
       },
     },
+    "/organizations/{organizationId}/projects/{projectId}/runs/{runId}/execution": {
+      get: {
+        operationId: "getRunExecution",
+        tags: ["Runs"],
+        parameters: [organizationId, projectId, runId],
+        responses: {
+          "200": response("Run attempts, steps and artifacts", "RunExecutionDetails"),
+          default: response("Error", "ApiError"),
+        },
+      },
+    },
   },
   components: {
     schemas: {
@@ -397,6 +409,7 @@ export const openApiDocument = {
       RunSnapshot: schema(runSnapshotSchema),
       RunCreation: schema(runCreationSchema),
       RunListResponse: schema(runListResponseSchema),
+      RunExecutionDetails: schema(runExecutionDetailsSchema),
     },
   },
 } as const;

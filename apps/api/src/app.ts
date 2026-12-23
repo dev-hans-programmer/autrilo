@@ -20,7 +20,7 @@ import { createDatasetRouter } from "./routes/datasets.js";
 import { createRunRouter } from "./routes/runs.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 
-const version = "0.5.0";
+const version = "0.6.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
@@ -108,7 +108,7 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 5,
+      phase: 6,
     });
   });
 

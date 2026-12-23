@@ -29,6 +29,13 @@
       "when": 1798017753647,
       "tag": "0003_organic_silver_fox",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798018259018,
+      "tag": "0004_organic_jubilee",
+      "breakpoints": true
     }
   ]
 }

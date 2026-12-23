@@ -1,5 +1,14 @@
 import type { AuditEvent } from "./entities.js";
-import type { Run, RunCreation, RunDispatch, RunSnapshot } from "./run-entities.js";
+import type {
+  Run,
+  RunArtifact,
+  RunAttempt,
+  RunCreation,
+  RunDispatch,
+  RunExecutionDetails,
+  RunSnapshot,
+  RunStepResult,
+} from "./run-entities.js";
 
 export interface RunScope {
   organizationId: string;
@@ -39,6 +48,25 @@ export interface RunRepository {
     workerId: string;
     acceptedAt: string;
   }): Promise<Run | null>;
+  claimRunExecution(input: {
+    organizationId: string;
+    projectId: string;
+    runId: string;
+    workerId: string;
+    startedAt: string;
+    attempts: RunAttempt[];
+  }): Promise<RunCreation | null>;
+  completeRunAttempt(input: {
+    attempt: RunAttempt;
+    steps: RunStepResult[];
+    artifacts: RunArtifact[];
+  }): Promise<void>;
+  completeRun(input: {
+    runId: string;
+    status: "succeeded" | "failed";
+    finishedAt: string;
+  }): Promise<Run | null>;
+  getRunExecution(scope: RunScope & { runId: string }): Promise<RunExecutionDetails | null>;
 }
 
 export interface RunDispatchQueue {

@@ -113,4 +113,63 @@ export const runListResponseSchema = z.object({
   nextCursor: z.string().optional(),
 });
 
+export const runStepResultSchema = z.object({
+  id: identifierSchema,
+  attemptId: identifierSchema,
+  runId: identifierSchema,
+  organizationId: identifierSchema,
+  projectId: identifierSchema,
+  stepId: z.string().min(1).max(80),
+  stepIndex: z.number().int().nonnegative(),
+  stepType: z.string().min(1).max(80),
+  status: z.enum(["succeeded", "failed"]),
+  output: z.string().nullable(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+  durationMs: z.number().int().nonnegative(),
+});
+
+export const runArtifactSchema = z.object({
+  id: identifierSchema,
+  attemptId: identifierSchema,
+  runId: identifierSchema,
+  organizationId: identifierSchema,
+  projectId: identifierSchema,
+  stepId: z.string().nullable(),
+  name: z.string().min(1).max(120),
+  kind: z.literal("screenshot"),
+  contentType: z.string().min(1),
+  storageKey: z.string().min(1),
+  byteSize: z.number().int().nonnegative(),
+  checksum: z.string().regex(/^[a-f0-9]{64}$/),
+  createdAt: z.iso.datetime(),
+});
+
+export const runAttemptSchema = z.object({
+  id: identifierSchema,
+  runId: identifierSchema,
+  organizationId: identifierSchema,
+  projectId: identifierSchema,
+  caseIndex: z.number().int().nonnegative(),
+  datasetRowIndex: z.number().int().nonnegative().nullable(),
+  attemptNumber: z.number().int().positive(),
+  status: z.enum(["running", "succeeded", "failed"]),
+  workerId: z.string().min(1).max(255),
+  outputs: z.record(z.string(), z.string()),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+  steps: z.array(runStepResultSchema),
+  artifacts: z.array(runArtifactSchema),
+});
+
+export const runExecutionDetailsSchema = z.object({
+  runId: identifierSchema,
+  status: runStatusSchema,
+  attempts: z.array(runAttemptSchema),
+});
+
 export type TriggerRunRequest = z.infer<typeof triggerRunRequestSchema>;

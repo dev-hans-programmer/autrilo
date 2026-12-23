@@ -19,10 +19,14 @@ import type {
   PublishWorkflowRecord,
   RegisterApplicationRecord,
   Run,
+  RunArtifact,
+  RunAttempt,
   RunCreation,
   RunDispatch,
+  RunExecutionDetails,
   RunScope,
   RunSnapshot,
+  RunStepResult,
   CreateRunRecord,
   UpdateWorkflowDraftRecord,
   UpdateDatasetDraftRecord,
@@ -47,6 +51,9 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
   readonly runs = new Map<string, Run>();
   readonly runSnapshots = new Map<string, RunSnapshot>();
   readonly runOutbox = new Map<string, InMemoryOutboxEvent>();
+  readonly runAttempts = new Map<string, RunAttempt>();
+  readonly runStepResults = new Map<string, RunStepResult>();
+  readonly runArtifacts = new Map<string, RunArtifact>();
   readonly auditEvents: AuditEvent[] = [];
 
   async createOrganization(record: CreateOrganizationRecord): Promise<Organization> {
@@ -520,6 +527,87 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
       return updated;
     }
     return run;
+  }
+
+  async claimRunExecution(input: {
+    organizationId: string;
+    projectId: string;
+    runId: string;
+    workerId: string;
+    startedAt: string;
+    attempts: RunAttempt[];
+  }): Promise<RunCreation | null> {
+    const run = this.runs.get(input.runId);
+    if (
+      !run ||
+      run.organizationId !== input.organizationId ||
+      run.projectId !== input.projectId ||
+      run.status !== "accepted"
+    ) {
+      return null;
+    }
+    this.runs.set(run.id, {
+      ...run,
+      status: "running",
+      workerId: input.workerId,
+      startedAt: input.startedAt,
+    });
+    for (const attempt of input.attempts) this.runAttempts.set(attempt.id, attempt);
+    return {
+      run: this.runs.get(run.id)!,
+      snapshot: this.runSnapshots.get(run.id)!,
+      created: false,
+    };
+  }
+
+  async completeRunAttempt(input: {
+    attempt: RunAttempt;
+    steps: RunStepResult[];
+    artifacts: RunArtifact[];
+  }): Promise<void> {
+    if (!this.runAttempts.has(input.attempt.id)) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Run attempt not found");
+    }
+    this.runAttempts.set(input.attempt.id, input.attempt);
+    for (const step of input.steps) this.runStepResults.set(step.id, step);
+    for (const artifact of input.artifacts) this.runArtifacts.set(artifact.id, artifact);
+  }
+
+  async completeRun(input: {
+    runId: string;
+    status: "succeeded" | "failed";
+    finishedAt: string;
+  }): Promise<Run | null> {
+    const run = this.runs.get(input.runId);
+    if (!run) return null;
+    if (run.status !== "running") return run;
+    const updated: Run = {
+      ...run,
+      status: input.status,
+      finishedAt: input.finishedAt,
+    };
+    this.runs.set(run.id, updated);
+    return updated;
+  }
+
+  async getRunExecution(scope: RunScope & { runId: string }): Promise<RunExecutionDetails | null> {
+    const run = this.runs.get(scope.runId);
+    if (!run || run.organizationId !== scope.organizationId || run.projectId !== scope.projectId) {
+      return null;
+    }
+    const attempts = [...this.runAttempts.values()]
+      .filter((attempt) => attempt.runId === run.id)
+      .sort((left, right) => left.caseIndex - right.caseIndex)
+      .map((attempt) => ({
+        ...attempt,
+        steps: [...this.runStepResults.values()]
+          .filter((step) => step.attemptId === attempt.id)
+          .sort((left, right) => left.stepIndex - right.stepIndex),
+        artifacts: [...this.runArtifacts.values()].filter(
+          (artifact) => artifact.attemptId === attempt.id,
+        ),
+      }));
+    return { runId: run.id, status: run.status, attempts };
   }
 
   async isReady(): Promise<boolean> {

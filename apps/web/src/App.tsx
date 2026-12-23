@@ -6,7 +6,7 @@ const modules = [
   ["Applications", "Register sites, versions and target environments.", "API ready"],
   ["Workflows", "Author and publish versioned automation definitions.", "API ready"],
   ["Datasets", "Manage reusable, immutable JSON input versions.", "API ready"],
-  ["Runs", "Trigger immutable executions and inspect their dispatch status.", "API ready"],
+  ["Runs", "Execute immutable workflows and inspect every browser step.", "Engine ready"],
 ] as const;
 
 export function App() {
@@ -50,14 +50,14 @@ export function App() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">PHASE 5 RUN ORCHESTRATION</p>
-            <h2>Dispatch reproducible automation runs.</h2>
+            <p className="eyebrow">PHASE 6 BROWSER EXECUTION</p>
+            <h2>Run generic workflows in real browsers.</h2>
             <p>
-              Published workflows and datasets are captured in immutable run snapshots, then
-              dispatched reliably to observable workers.
+              Playwright workers now execute every dataset case while preserving attempt, step,
+              output and screenshot evidence.
             </p>
           </div>
-          <div className="phase-badge">05</div>
+          <div className="phase-badge">06</div>
         </section>
 
         <section className="module-grid" aria-label="Product modules">

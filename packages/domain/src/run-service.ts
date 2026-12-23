@@ -4,7 +4,14 @@ import type { DatasetRepository } from "./dataset-repository.js";
 import { DomainError } from "./errors.js";
 import type { AuditEvent } from "./entities.js";
 import type { ControlPlaneRepository, MutationContext } from "./repository.js";
-import type { Run, RunCreation, RunManifest, RunPage, RunSnapshot } from "./run-entities.js";
+import type {
+  Run,
+  RunCreation,
+  RunExecutionDetails,
+  RunManifest,
+  RunPage,
+  RunSnapshot,
+} from "./run-entities.js";
 import type { RunDispatchQueue, RunRepository, RunScope } from "./run-repository.js";
 
 export interface TriggerRunInput {
@@ -162,6 +169,12 @@ export class RunService {
         ? { nextCursor: encodeCursor({ createdAt: last.createdAt, id: last.id }) }
         : {}),
     };
+  }
+
+  async getRunExecution(scope: RunScope & { runId: string }): Promise<RunExecutionDetails> {
+    const execution = await this.runs.getRunExecution(scope);
+    if (!execution) throw new DomainError("RESOURCE_NOT_FOUND", "Run not found");
+    return execution;
   }
 }
 

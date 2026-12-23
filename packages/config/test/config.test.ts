@@ -25,5 +25,10 @@ describe("loadApiConfig", () => {
     expect(config.healthPort).toBe(4101);
     expect(config.heartbeatIntervalMs).toBe(2500);
     expect(config.telemetryDisabled).toBe(true);
+    expect(config.browserHeadless).toBe(true);
+    expect(config.browserTimeoutMs).toBe(30_000);
+    expect(config.artifactRoot).toBe("./data/artifacts");
+    expect(config.artifactStore).toBe("object");
+    expect(config.objectStorageBucket).toBe("flits-artifacts");
   });
 });

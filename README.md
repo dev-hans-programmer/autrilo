@@ -14,6 +14,7 @@ packages/
   contracts/           Shared runtime and transport contracts
   dataset/             Versioned JSON dataset schema and validation
   domain/              Storage-agnostic control-plane rules
+  execution/           Browser-independent workflow interpreter
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
   queue/               BullMQ run dispatch adapter and worker contract
@@ -59,6 +60,6 @@ pnpm build
 
 ## Current scope
 
-Phase 5 provides idempotent run submission, immutable execution manifests, transactional outbox delivery and BullMQ worker acceptance. The Express API publishes its contract at `GET /api/v1/openapi.json`; run state and mutation audit events are durable in PostgreSQL.
+Phase 6 executes immutable workflows in Playwright. Every dataset row becomes an isolated attempt with durable step results, extracted outputs, failures and screenshot metadata. The interpreter remains browser-independent and the worker owns the Playwright adapter.
 
-Browser execution and artifacts begin in Phase 6. See [the Phase 5 architecture note](docs/architecture/phase-5-run-orchestration.md) and [architecture decisions](docs/adr/).
+Run execution details are available at `GET .../runs/:runId/execution`. See [the Phase 6 architecture note](docs/architecture/phase-6-browser-execution.md) and [architecture decisions](docs/adr/).
