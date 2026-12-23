@@ -10,6 +10,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { WorkflowDefinition } from "@flits/workflow";
 
 export const organizations = pgTable(
   "organizations",
@@ -129,6 +130,90 @@ export const environments = pgTable(
   ],
 );
 
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    slug: varchar("slug", { length: 80 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    draftRevision: integer("draft_revision").notNull().default(1),
+    draftDefinition: jsonb("draft_definition").$type<WorkflowDefinition>().notNull(),
+    currentVersion: integer("current_version"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("workflows_application_slug_unique").on(table.applicationId, table.slug),
+    unique("workflows_scope_id_unique").on(
+      table.organizationId,
+      table.projectId,
+      table.applicationId,
+      table.id,
+    ),
+    index("workflows_scope_created_idx").on(
+      table.organizationId,
+      table.projectId,
+      table.applicationId,
+      table.createdAt,
+      table.id,
+    ),
+    foreignKey({
+      name: "workflows_application_scope_fk",
+      columns: [table.organizationId, table.projectId, table.applicationId],
+      foreignColumns: [applications.organizationId, applications.projectId, applications.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const workflowVersions = pgTable(
+  "workflow_versions",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    workflowId: uuid("workflow_id").notNull(),
+    applicationVersion: integer("application_version").notNull(),
+    version: integer("version").notNull(),
+    sourceRevision: integer("source_revision").notNull(),
+    definition: jsonb("definition").$type<WorkflowDefinition>().notNull(),
+    publishedBy: varchar("published_by", { length: 255 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("workflow_versions_workflow_version_unique").on(table.workflowId, table.version),
+    foreignKey({
+      name: "workflow_versions_application_version_scope_fk",
+      columns: [
+        table.organizationId,
+        table.projectId,
+        table.applicationId,
+        table.applicationVersion,
+      ],
+      foreignColumns: [
+        applicationVersions.organizationId,
+        applicationVersions.projectId,
+        applicationVersions.applicationId,
+        applicationVersions.version,
+      ],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "workflow_versions_workflow_scope_fk",
+      columns: [table.organizationId, table.projectId, table.applicationId, table.workflowId],
+      foreignColumns: [
+        workflows.organizationId,
+        workflows.projectId,
+        workflows.applicationId,
+        workflows.id,
+      ],
+    }).onDelete("restrict"),
+  ],
+);
+
 export const auditEvents = pgTable(
   "audit_events",
   {
@@ -161,5 +246,7 @@ export const schema = {
   applications,
   applicationVersions,
   environments,
+  workflows,
+  workflowVersions,
   auditEvents,
 };

@@ -5,7 +5,10 @@ import type {
   Environment,
   Organization,
   Project,
+  Workflow,
+  WorkflowPublication,
 } from "./entities.js";
+import type { WorkflowDefinition } from "@flits/workflow";
 
 export interface MutationContext {
   actorId: string;
@@ -31,6 +34,37 @@ export interface CreateEnvironmentRecord {
   auditEvent: AuditEvent;
 }
 
+export interface WorkflowScope {
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+}
+
+export interface WorkflowIdentity extends WorkflowScope {
+  workflowId: string;
+}
+
+export interface CreateWorkflowRecord {
+  workflow: Workflow;
+  auditEvent: AuditEvent;
+}
+
+export interface UpdateWorkflowDraftRecord extends WorkflowIdentity {
+  expectedRevision: number;
+  name?: string | undefined;
+  definition: WorkflowDefinition;
+  updatedAt: string;
+  auditEvent: AuditEvent;
+}
+
+export interface PublishWorkflowRecord extends WorkflowIdentity {
+  expectedRevision: number;
+  versionId: string;
+  publishedBy: string;
+  createdAt: string;
+  auditEvent: AuditEvent;
+}
+
 export interface ControlPlaneRepository {
   createOrganization(record: CreateOrganizationRecord): Promise<Organization>;
   createProject(record: CreateProjectRecord): Promise<Project>;
@@ -47,6 +81,19 @@ export interface ControlPlaneRepository {
     limit: number;
     cursor?: ApplicationCursor | undefined;
   }): Promise<ApplicationRegistration[]>;
+  createWorkflow(record: CreateWorkflowRecord): Promise<Workflow>;
+  updateWorkflowDraft(record: UpdateWorkflowDraftRecord): Promise<Workflow>;
+  publishWorkflow(record: PublishWorkflowRecord): Promise<WorkflowPublication>;
+  getWorkflow(scope: WorkflowIdentity): Promise<Workflow | null>;
+  getWorkflowVersion(
+    scope: WorkflowIdentity & { version: number },
+  ): Promise<WorkflowPublication | null>;
+  listWorkflows(
+    scope: WorkflowScope & {
+      limit: number;
+      cursor?: ApplicationCursor | undefined;
+    },
+  ): Promise<Workflow[]>;
   isReady(): Promise<boolean>;
   close(): Promise<void>;
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { validateWorkflowDefinition, type WorkflowDefinition } from "@flits/workflow";
 
 import type {
   ApplicationCursor,
@@ -8,9 +9,17 @@ import type {
   Environment,
   Organization,
   Project,
+  Workflow,
+  WorkflowPage,
+  WorkflowPublication,
 } from "./entities.js";
 import { DomainError } from "./errors.js";
-import type { ControlPlaneRepository, MutationContext } from "./repository.js";
+import type {
+  ControlPlaneRepository,
+  MutationContext,
+  WorkflowIdentity,
+  WorkflowScope,
+} from "./repository.js";
 
 export class ControlPlaneService {
   constructor(private readonly repository: ControlPlaneRepository) {}
@@ -199,6 +208,138 @@ export class ControlPlaneService {
     };
   }
 
+  async createWorkflow(
+    scope: WorkflowScope,
+    input: { slug: string; name: string; definition: WorkflowDefinition },
+    context: MutationContext,
+  ): Promise<Workflow> {
+    await this.ensureWorkflowAllowed(scope, input.definition);
+    const timestamp = now();
+    const workflow: Workflow = {
+      id: randomUUID(),
+      ...scope,
+      slug: normalizeSlug(input.slug),
+      name: input.name.trim(),
+      draftRevision: 1,
+      draftDefinition: input.definition,
+      currentVersion: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      archivedAt: null,
+    };
+
+    return this.repository.createWorkflow({
+      workflow,
+      auditEvent: createAuditEvent({
+        organizationId: scope.organizationId,
+        projectId: scope.projectId,
+        context,
+        action: "workflow.created",
+        resourceType: "workflow",
+        resourceId: workflow.id,
+        data: { applicationId: scope.applicationId, slug: workflow.slug, draftRevision: 1 },
+      }),
+    });
+  }
+
+  async updateWorkflowDraft(
+    scope: WorkflowIdentity,
+    input: {
+      expectedRevision: number;
+      name?: string | undefined;
+      definition: WorkflowDefinition;
+    },
+    context: MutationContext,
+  ): Promise<Workflow> {
+    await this.ensureWorkflowAllowed(scope, input.definition);
+    return this.repository.updateWorkflowDraft({
+      ...scope,
+      expectedRevision: input.expectedRevision,
+      name: input.name?.trim(),
+      definition: input.definition,
+      updatedAt: now(),
+      auditEvent: createAuditEvent({
+        organizationId: scope.organizationId,
+        projectId: scope.projectId,
+        context,
+        action: "workflow.draft.updated",
+        resourceType: "workflow",
+        resourceId: scope.workflowId,
+        data: { expectedRevision: input.expectedRevision },
+      }),
+    });
+  }
+
+  publishWorkflow(
+    scope: WorkflowIdentity,
+    input: { expectedRevision: number },
+    context: MutationContext,
+  ): Promise<WorkflowPublication> {
+    const timestamp = now();
+    return this.repository.publishWorkflow({
+      ...scope,
+      expectedRevision: input.expectedRevision,
+      versionId: randomUUID(),
+      publishedBy: context.actorId,
+      createdAt: timestamp,
+      auditEvent: createAuditEvent({
+        organizationId: scope.organizationId,
+        projectId: scope.projectId,
+        context,
+        action: "workflow.published",
+        resourceType: "workflow",
+        resourceId: scope.workflowId,
+        data: { sourceRevision: input.expectedRevision },
+      }),
+    });
+  }
+
+  async getWorkflow(scope: WorkflowIdentity): Promise<Workflow> {
+    const workflow = await this.repository.getWorkflow(scope);
+    if (!workflow) throw new DomainError("RESOURCE_NOT_FOUND", "Workflow not found");
+    return workflow;
+  }
+
+  async getWorkflowVersion(
+    scope: WorkflowIdentity & { version: number },
+  ): Promise<WorkflowPublication> {
+    const publication = await this.repository.getWorkflowVersion(scope);
+    if (!publication) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Workflow version not found");
+    }
+    return publication;
+  }
+
+  async listWorkflows(
+    scope: WorkflowScope,
+    options: { limit: number; cursor?: string | undefined },
+  ): Promise<WorkflowPage> {
+    const cursor = options.cursor ? decodeCursor(options.cursor) : undefined;
+    const records = await this.repository.listWorkflows({
+      ...scope,
+      limit: options.limit + 1,
+      cursor,
+    });
+    const hasNextPage = records.length > options.limit;
+    const items = records.slice(0, options.limit);
+    const last = items.at(-1);
+    return {
+      items,
+      ...(hasNextPage && last
+        ? { nextCursor: encodeCursor({ createdAt: last.createdAt, id: last.id }) }
+        : {}),
+    };
+  }
+
+  private async ensureWorkflowAllowed(
+    scope: WorkflowScope,
+    definition: WorkflowDefinition,
+  ): Promise<void> {
+    const application = await this.repository.getApplication(scope);
+    if (!application) throw new DomainError("RESOURCE_NOT_FOUND", "Application not found");
+    ensureValidWorkflow(definition, application.version.allowedDomains);
+  }
+
   isReady(): Promise<boolean> {
     return this.repository.isReady();
   }
@@ -305,3 +446,10 @@ function decodeCursor(value: string): ApplicationCursor {
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function ensureValidWorkflow(definition: WorkflowDefinition, allowedOrigins: string[]): void {
+  const issues = validateWorkflowDefinition(definition, { allowedOrigins });
+  if (issues.length > 0) {
+    throw new DomainError("VALIDATION_ERROR", "Workflow definition is invalid", { issues });
+  }
+}

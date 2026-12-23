@@ -9,7 +9,15 @@ import type {
   Environment,
   Organization,
   Project,
+  PublishWorkflowRecord,
   RegisterApplicationRecord,
+  UpdateWorkflowDraftRecord,
+  Workflow,
+  WorkflowIdentity,
+  WorkflowPublication,
+  WorkflowScope,
+  WorkflowVersion,
+  CreateWorkflowRecord,
 } from "@flits/domain";
 import { DomainError } from "@flits/domain";
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
@@ -24,6 +32,8 @@ import {
   organizations,
   projects,
   schema,
+  workflows,
+  workflowVersions,
 } from "./schema.js";
 
 export interface PostgresRepositoryOptions {
@@ -201,6 +211,202 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     }));
   }
 
+  async createWorkflow(record: CreateWorkflowRecord): Promise<Workflow> {
+    try {
+      await this.database.transaction(async (transaction) => {
+        const parent = await transaction
+          .select({ id: applications.id })
+          .from(applications)
+          .where(
+            and(
+              eq(applications.id, record.workflow.applicationId),
+              eq(applications.projectId, record.workflow.projectId),
+              eq(applications.organizationId, record.workflow.organizationId),
+            ),
+          )
+          .limit(1);
+        if (!parent[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Application not found");
+
+        await transaction.insert(workflows).values(toWorkflowRow(record.workflow));
+        await transaction.insert(auditEvents).values(toAuditRow(record.auditEvent));
+      });
+      return record.workflow;
+    } catch (error) {
+      throw mapDatabaseError(error, "Workflow slug already exists for this application");
+    }
+  }
+
+  async updateWorkflowDraft(record: UpdateWorkflowDraftRecord): Promise<Workflow> {
+    return this.database.transaction(async (transaction) => {
+      const updated = await transaction
+        .update(workflows)
+        .set({
+          ...(record.name ? { name: record.name } : {}),
+          draftDefinition: record.definition,
+          draftRevision: sql`${workflows.draftRevision} + 1`,
+          updatedAt: new Date(record.updatedAt),
+        })
+        .where(
+          and(
+            workflowScopeCondition(record),
+            eq(workflows.draftRevision, record.expectedRevision),
+            sql`${workflows.archivedAt} is null`,
+          ),
+        )
+        .returning();
+
+      if (!updated[0]) {
+        const current = await transaction
+          .select({ revision: workflows.draftRevision })
+          .from(workflows)
+          .where(workflowScopeCondition(record))
+          .limit(1);
+        if (!current[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Workflow not found");
+        throw revisionConflict(current[0].revision);
+      }
+      await transaction.insert(auditEvents).values(toAuditRow(record.auditEvent));
+      return fromWorkflowRow(updated[0]);
+    });
+  }
+
+  async publishWorkflow(record: PublishWorkflowRecord): Promise<WorkflowPublication> {
+    return this.database.transaction(async (transaction) => {
+      const selected = await transaction
+        .select()
+        .from(workflows)
+        .where(and(workflowScopeCondition(record), sql`${workflows.archivedAt} is null`))
+        .limit(1)
+        .for("update");
+      if (!selected[0]) throw new DomainError("RESOURCE_NOT_FOUND", "Workflow not found");
+
+      const workflow = fromWorkflowRow(selected[0]);
+      if (workflow.draftRevision !== record.expectedRevision) {
+        throw revisionConflict(workflow.draftRevision);
+      }
+      if (workflow.currentVersion) {
+        const current = await transaction
+          .select({
+            version: workflowVersions.version,
+            sourceRevision: workflowVersions.sourceRevision,
+          })
+          .from(workflowVersions)
+          .where(
+            and(
+              eq(workflowVersions.workflowId, workflow.id),
+              eq(workflowVersions.version, workflow.currentVersion),
+            ),
+          )
+          .limit(1);
+        if (current[0]?.sourceRevision === record.expectedRevision) {
+          throw new DomainError("CONFLICT", "This workflow draft is already published", {
+            currentVersion: current[0].version,
+            sourceRevision: current[0].sourceRevision,
+          });
+        }
+      }
+
+      const versionNumber = (workflow.currentVersion ?? 0) + 1;
+      const applicationRows = await transaction
+        .select({ currentVersion: applications.currentVersion })
+        .from(applications)
+        .where(eq(applications.id, workflow.applicationId))
+        .limit(1);
+      if (!applicationRows[0]) {
+        throw new DomainError("RESOURCE_NOT_FOUND", "Application not found");
+      }
+      const version: WorkflowVersion = {
+        id: record.versionId,
+        organizationId: workflow.organizationId,
+        projectId: workflow.projectId,
+        applicationId: workflow.applicationId,
+        workflowId: workflow.id,
+        applicationVersion: applicationRows[0].currentVersion,
+        version: versionNumber,
+        sourceRevision: workflow.draftRevision,
+        definition: workflow.draftDefinition,
+        publishedBy: record.publishedBy,
+        createdAt: record.createdAt,
+      };
+      await transaction.insert(workflowVersions).values(toWorkflowVersionRow(version));
+      const updated = await transaction
+        .update(workflows)
+        .set({ currentVersion: versionNumber, updatedAt: new Date(record.createdAt) })
+        .where(eq(workflows.id, workflow.id))
+        .returning();
+      await transaction.insert(auditEvents).values(
+        toAuditRow({
+          ...record.auditEvent,
+          data: { ...record.auditEvent.data, version: versionNumber },
+        }),
+      );
+      return { workflow: fromWorkflowRow(updated[0]!), version };
+    });
+  }
+
+  async getWorkflow(scope: WorkflowIdentity): Promise<Workflow | null> {
+    const rows = await this.database
+      .select()
+      .from(workflows)
+      .where(workflowScopeCondition(scope))
+      .limit(1);
+    return rows[0] ? fromWorkflowRow(rows[0]) : null;
+  }
+
+  async getWorkflowVersion(
+    scope: WorkflowIdentity & { version: number },
+  ): Promise<WorkflowPublication | null> {
+    const rows = await this.database
+      .select({ workflow: workflows, version: workflowVersions })
+      .from(workflows)
+      .innerJoin(
+        workflowVersions,
+        and(
+          eq(workflowVersions.workflowId, workflows.id),
+          eq(workflowVersions.version, scope.version),
+        ),
+      )
+      .where(workflowScopeCondition(scope))
+      .limit(1);
+    return rows[0]
+      ? {
+          workflow: fromWorkflowRow(rows[0].workflow),
+          version: fromWorkflowVersionRow(rows[0].version),
+        }
+      : null;
+  }
+
+  async listWorkflows(
+    scope: WorkflowScope & {
+      limit: number;
+      cursor?: { createdAt: string; id: string } | undefined;
+    },
+  ): Promise<Workflow[]> {
+    const cursorCondition = scope.cursor
+      ? or(
+          gt(workflows.createdAt, new Date(scope.cursor.createdAt)),
+          and(
+            eq(workflows.createdAt, new Date(scope.cursor.createdAt)),
+            gt(workflows.id, scope.cursor.id),
+          ),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.organizationId, scope.organizationId),
+          eq(workflows.projectId, scope.projectId),
+          eq(workflows.applicationId, scope.applicationId),
+          sql`${workflows.archivedAt} is null`,
+          cursorCondition,
+        ),
+      )
+      .orderBy(asc(workflows.createdAt), asc(workflows.id))
+      .limit(scope.limit);
+    return rows.map(fromWorkflowRow);
+  }
+
   async isReady(): Promise<boolean> {
     try {
       await this.database.execute(sql`select 1`);
@@ -243,6 +449,19 @@ function toEnvironmentRow(value: Environment) {
   };
 }
 
+function toWorkflowRow(value: Workflow) {
+  return {
+    ...value,
+    createdAt: new Date(value.createdAt),
+    updatedAt: new Date(value.updatedAt),
+    archivedAt: value.archivedAt ? new Date(value.archivedAt) : null,
+  };
+}
+
+function toWorkflowVersionRow(value: WorkflowVersion) {
+  return { ...value, createdAt: new Date(value.createdAt) };
+}
+
 function toAuditRow(value: RegisterApplicationRecord["auditEvent"]) {
   return { ...value, createdAt: new Date(value.createdAt) };
 }
@@ -259,6 +478,19 @@ function fromVersionRow(value: typeof applicationVersions.$inferSelect): Applica
   return { ...value, createdAt: value.createdAt.toISOString() };
 }
 
+function fromWorkflowRow(value: typeof workflows.$inferSelect): Workflow {
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+    archivedAt: value.archivedAt?.toISOString() ?? null,
+  };
+}
+
+function fromWorkflowVersionRow(value: typeof workflowVersions.$inferSelect): WorkflowVersion {
+  return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
 function mapDatabaseError(error: unknown, conflictMessage: string): Error {
   if (error instanceof DomainError) return error;
   if (isPostgresError(error, "23505")) return new DomainError("CONFLICT", conflictMessage);
@@ -270,4 +502,17 @@ function mapDatabaseError(error: unknown, conflictMessage: string): Error {
 
 function isPostgresError(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+function workflowScopeCondition(scope: WorkflowIdentity) {
+  return and(
+    eq(workflows.id, scope.workflowId),
+    eq(workflows.organizationId, scope.organizationId),
+    eq(workflows.projectId, scope.projectId),
+    eq(workflows.applicationId, scope.applicationId),
+  );
+}
+
+function revisionConflict(currentRevision: number): DomainError {
+  return new DomainError("CONFLICT", "Workflow draft revision is stale", { currentRevision });
 }

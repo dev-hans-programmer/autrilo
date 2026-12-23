@@ -294,11 +294,18 @@ importers:
 
   packages/contracts:
     dependencies:
+      '@flits/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       zod:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/domain: {}
+  packages/domain:
+    dependencies:
+      '@flits/workflow':
+        specifier: workspace:*
+        version: link:../workflow
 
   packages/observability:
     dependencies:
@@ -329,6 +336,9 @@ importers:
       '@flits/domain':
         specifier: workspace:*
         version: link:../domain
+      '@flits/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -342,6 +352,12 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/workflow:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 

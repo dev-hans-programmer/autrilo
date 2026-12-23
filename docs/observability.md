@@ -12,6 +12,8 @@ Observability is part of every feature's definition of done.
 
 HTTP responses return `x-request-id`. API spans include `flits.request.id`. Application registration also records organization, project, application and version identifiers on its domain span. Mutation audit records persist the actor and request correlation ID.
 
+Workflow authoring adds `workflow.validate` and `workflow.publish` spans. Publication audit events record both the source draft revision and generated immutable version, making a published definition traceable back to the request that created it.
+
 Later execution phases will add `run_id`, `attempt_id`, `job_id`, `step_id` and `artifact_id` where relevant.
 
 ## Error and performance diagnosis

@@ -10,8 +10,9 @@ import { pinoHttp } from "pino-http";
 import { ZodError } from "zod";
 
 import { createControlPlaneRouter } from "./routes/control-plane.js";
+import { createWorkflowRouter } from "./routes/workflows.js";
 
-const version = "0.2.0";
+const version = "0.3.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
@@ -91,12 +92,13 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 2,
+      phase: 3,
     });
   });
 
   if (options.controlPlane) {
     app.use("/api/v1", createControlPlaneRouter(options.controlPlane));
+    app.use("/api/v1", createWorkflowRouter(options.controlPlane));
   }
 
   app.use((_request, response) => {

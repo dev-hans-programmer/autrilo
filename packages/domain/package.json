@@ -1,6 +1,6 @@
 {
   "name": "@flits/domain",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -17,5 +17,8 @@
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@flits/workflow": "workspace:*"
   }
 }

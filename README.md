@@ -15,6 +15,7 @@ packages/
   domain/              Storage-agnostic control-plane rules
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
+  workflow/            Generic versioned workflow language and validation
 infra/                 Local PostgreSQL, Redis, MinIO and OTLP collector
 docs/                  Architecture decisions and operating conventions
 ```
@@ -37,6 +38,8 @@ pnpm dev
 
 The UI is available at `http://127.0.0.1:5173`, the API at `http://127.0.0.1:3000`, and the worker health endpoint at `http://127.0.0.1:3001/health/live`.
 
+If PostgreSQL port `5432` is already occupied, set matching values in `.env`, for example `POSTGRES_PORT=55432` and `DATABASE_URL=postgresql://flits:flits@127.0.0.1:55432/flits`.
+
 Playwright browser binaries are intentionally installed separately:
 
 ```bash
@@ -54,6 +57,6 @@ pnpm build
 
 ## Current scope
 
-Phase 2 provides a durable, tenant-scoped registry for organizations, projects, applications, immutable application versions and environments. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
+Phase 3 provides generic workflow authoring with validated JSON drafts, optimistic revision control and immutable published versions. The Express API publishes its contract at `GET /api/v1/openapi.json` and writes mutation audit events transactionally.
 
-Workflow authoring and browser execution are not implemented yet. See [the Phase 2 architecture note](docs/architecture/phase-2-control-plane.md) and [architecture decisions](docs/adr/).
+Browser execution is not implemented yet. See [the Phase 3 architecture note](docs/architecture/phase-3-workflow-authoring.md) and [architecture decisions](docs/adr/).

@@ -4,7 +4,7 @@ type ApiState = "checking" | "available" | "unavailable";
 
 const modules = [
   ["Applications", "Register sites, versions and target environments.", "API ready"],
-  ["Workflows", "Author and publish versioned automation definitions.", "Planned"],
+  ["Workflows", "Author and publish versioned automation definitions.", "API ready"],
   ["Datasets", "Manage reusable JSON, CSV, Excel and API-backed inputs.", "Planned"],
   ["Runs", "Trigger executions and inspect live, historical and artifact data.", "Planned"],
 ] as const;
@@ -50,14 +50,14 @@ export function App() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">PHASE 2 CONTROL PLANE</p>
-            <h2>Register any web application.</h2>
+            <p className="eyebrow">PHASE 3 WORKFLOW AUTHORING</p>
+            <h2>Describe reusable browser workflows.</h2>
             <p>
-              Tenant-scoped applications, immutable versions and environments now have a durable,
-              observable API foundation.
+              Generic JSON drafts can now be validated, revised and published as immutable versions
+              through the observable control-plane API.
             </p>
           </div>
-          <div className="phase-badge">02</div>
+          <div className="phase-badge">03</div>
         </section>
 
         <section className="module-grid" aria-label="Product modules">

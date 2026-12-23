@@ -77,3 +77,43 @@ export interface ApplicationPage {
   items: ApplicationRegistration[];
   nextCursor?: string;
 }
+import type { WorkflowDefinition } from "@flits/workflow";
+
+export interface Workflow {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  slug: string;
+  name: string;
+  draftRevision: number;
+  draftDefinition: WorkflowDefinition;
+  currentVersion: number | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface WorkflowVersion {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  applicationId: string;
+  workflowId: string;
+  applicationVersion: number;
+  version: number;
+  sourceRevision: number;
+  definition: WorkflowDefinition;
+  publishedBy: string;
+  createdAt: string;
+}
+
+export interface WorkflowPublication {
+  workflow: Workflow;
+  version: WorkflowVersion;
+}
+
+export interface WorkflowPage {
+  items: Workflow[];
+  nextCursor?: string;
+}

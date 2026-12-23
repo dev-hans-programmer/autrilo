@@ -120,7 +120,7 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
   return router;
 }
 
-function mutationContext(request: Request): MutationContext {
+export function mutationContext(request: Request): MutationContext {
   const actorId = request.header("x-flits-actor-id")?.trim();
   if (!actorId || actorId.length > 255) {
     throw new DomainError(
