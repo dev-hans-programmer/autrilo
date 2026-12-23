@@ -18,6 +18,7 @@ packages/
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
   queue/               BullMQ run dispatch adapter and worker contract
+  recorder/            Ephemeral Playwright recorder sessions and origin policy
   workflow/            Generic versioned workflow language and validation
 infra/                 Local PostgreSQL, Redis, MinIO and OTLP collector
 docs/                  Architecture decisions and operating conventions
@@ -60,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 7 provides a functional control-plane UI for discovering workspaces, registering applications and environments, visually authoring workflows, managing datasets, triggering browser runs, and inspecting live step-level execution evidence with screenshot previews. API request IDs and client-side durations remain visible in the UI for diagnostics.
+Phase 8 adds the Live Recorder foundation to the existing control plane. A user can launch an isolated Chromium window from the UI, navigate within registered application origins, pause or resume recording state, stop the session, and observe sequenced lifecycle events over WebSocket. Capturing interactions and compiling them into workflow steps is the next recorder slice.
 
-Open `http://127.0.0.1:5173` after `pnpm dev`. See [the Phase 7 architecture note](docs/architecture/phase-7-ui-control-plane.md) and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the recorder foundation architecture note](docs/architecture/phase-8-recorder-foundation.md) and [architecture decisions](docs/adr/).

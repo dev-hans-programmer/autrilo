@@ -5,7 +5,13 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
-      exclude: ["**/dist/**", "**/main.ts", "**/server.ts", "**/vite.config.ts"],
+      exclude: [
+        "**/dist/**",
+        "**/main.ts",
+        "**/server.ts",
+        "**/vite.config.ts",
+        "**/playwright-browser.ts",
+      ],
       thresholds: {
         lines: 80,
         functions: 80,

@@ -32,6 +32,14 @@ const apiEnvironmentSchema = commonEnvironmentSchema.extend({
   OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
   OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
   OBJECT_STORAGE_BUCKET: z.string().min(3).max(63).default("flits-artifacts"),
+  RECORDER_BROWSER_HEADLESS: booleanFromEnvironment,
+  RECORDER_BROWSER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
+  RECORDER_SESSION_TTL_MS: z.coerce
+    .number()
+    .int()
+    .min(60_000)
+    .default(30 * 60_000),
+  RECORDER_MAX_SESSIONS: z.coerce.number().int().positive().max(100).default(3),
 });
 
 const workerEnvironmentSchema = commonEnvironmentSchema.extend({
@@ -80,6 +88,10 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     objectStorageAccessKey: parsed.OBJECT_STORAGE_ACCESS_KEY,
     objectStorageSecretKey: parsed.OBJECT_STORAGE_SECRET_KEY,
     objectStorageBucket: parsed.OBJECT_STORAGE_BUCKET,
+    recorderBrowserHeadless: parsed.RECORDER_BROWSER_HEADLESS,
+    recorderBrowserTimeoutMs: parsed.RECORDER_BROWSER_TIMEOUT_MS,
+    recorderSessionTtlMs: parsed.RECORDER_SESSION_TTL_MS,
+    recorderMaxSessions: parsed.RECORDER_MAX_SESSIONS,
   } as const;
 }
 

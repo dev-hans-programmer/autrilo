@@ -8,6 +8,7 @@ import {
   type RunOutboxDispatcher,
   type RunService,
 } from "@flits/domain";
+import type { RecorderSessionManager } from "@flits/recorder";
 import { createLogger, getTracer, SpanStatusCode, type LogLevel } from "@flits/observability";
 import cors from "cors";
 import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
@@ -18,10 +19,11 @@ import { ZodError } from "zod";
 import { createControlPlaneRouter } from "./routes/control-plane.js";
 import { createDatasetRouter } from "./routes/datasets.js";
 import { createRunRouter } from "./routes/runs.js";
+import { createRecorderRouter } from "./routes/recorder.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 import type { ArtifactContentReader } from "./artifact-reader.js";
 
-const version = "0.7.0";
+const version = "0.8.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {
@@ -32,6 +34,7 @@ export interface AppOptions {
   runs?: RunService;
   runOutbox?: RunOutboxDispatcher;
   artifactReader?: ArtifactContentReader;
+  recorder?: RecorderSessionManager;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -110,7 +113,7 @@ export function createApp(options: AppOptions = {}): Express {
     response.status(200).json({
       name: "Flits Automation Product",
       version,
-      phase: 7,
+      phase: 8,
     });
   });
 
@@ -123,6 +126,9 @@ export function createApp(options: AppOptions = {}): Express {
   }
   if (options.runs && options.runOutbox) {
     app.use("/api/v1", createRunRouter(options.runs, options.runOutbox, options.artifactReader));
+  }
+  if (options.controlPlane && options.recorder) {
+    app.use("/api/v1", createRecorderRouter(options.controlPlane, options.recorder));
   }
 
   app.use((_request, response) => {

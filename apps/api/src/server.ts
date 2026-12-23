@@ -8,9 +8,11 @@ import {
 import { createLogger } from "@flits/observability";
 import { PostgresControlPlaneRepository } from "@flits/persistence";
 import { BullRunQueue } from "@flits/queue";
+import { PlaywrightRecorderBrowserFactory, RecorderSessionService } from "@flits/recorder";
 
 import { createApp } from "./app.js";
 import { FileArtifactContentReader, ObjectArtifactContentReader } from "./artifact-reader.js";
+import { attachRecorderWebSocketServer } from "./recorder-websocket.js";
 
 export async function startApi(config: ApiConfig) {
   const logger = createLogger({
@@ -37,6 +39,14 @@ export async function startApi(config: ApiConfig) {
           secretKey: config.objectStorageSecretKey,
           bucket: config.objectStorageBucket,
         });
+  const recorder = new RecorderSessionService(
+    {
+      defaultTimeoutMs: config.recorderBrowserTimeoutMs,
+      sessionTtlMs: config.recorderSessionTtlMs,
+      maxSessions: config.recorderMaxSessions,
+    },
+    new PlaywrightRecorderBrowserFactory(config.recorderBrowserHeadless),
+  );
   const app = createApp({
     environment: config.nodeEnv,
     logLevel: config.logLevel,
@@ -45,6 +55,7 @@ export async function startApi(config: ApiConfig) {
     runs,
     runOutbox,
     artifactReader,
+    recorder,
   });
 
   const server = app.listen(config.port, config.host, () => {
@@ -53,6 +64,7 @@ export async function startApi(config: ApiConfig) {
       "API server started",
     );
   });
+  const recorderSockets = attachRecorderWebSocketServer(server, recorder, logger);
 
   const dispatchPending = async () => {
     try {
@@ -78,6 +90,9 @@ export async function startApi(config: ApiConfig) {
         });
       });
       await runOutbox.close();
+      for (const socket of recorderSockets.clients) socket.terminate();
+      await new Promise<void>((resolve) => recorderSockets.close(() => resolve()));
+      await recorder.close();
       await controlPlane.close();
     },
   };

@@ -44,6 +44,13 @@ import {
   runSnapshotSchema,
   triggerRunRequestSchema,
 } from "./runs.js";
+import {
+  createRecorderSessionRequestSchema,
+  navigateRecorderSessionRequestSchema,
+  recorderEventSchema,
+  recorderSessionListResponseSchema,
+  recorderSessionSchema,
+} from "./recorder.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
 const reference = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -72,6 +79,7 @@ const workflowId = pathParameter("workflowId");
 const datasetId = pathParameter("datasetId");
 const runId = pathParameter("runId");
 const artifactId = pathParameter("artifactId");
+const sessionId = pathParameter("sessionId");
 const idempotencyHeader = {
   name: "Idempotency-Key",
   in: "header",
@@ -247,6 +255,48 @@ export const openApiDocument = {
         },
       },
     },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions":
+      {
+        get: {
+          operationId: "listRecorderSessions",
+          tags: ["Recorder"],
+          parameters: [organizationId, projectId, applicationId],
+          responses: {
+            "200": response("Recorder sessions", "RecorderSessionListResponse"),
+            default: response("Error", "ApiError"),
+          },
+        },
+        post: {
+          operationId: "createRecorderSession",
+          tags: ["Recorder"],
+          parameters: [actorHeader, organizationId, projectId, applicationId],
+          requestBody: requestBody("CreateRecorderSessionRequest"),
+          responses: {
+            "201": response("Recorder session started", "RecorderSession"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}":
+      {
+        get: {
+          operationId: "getRecorderSession",
+          tags: ["Recorder"],
+          parameters: [organizationId, projectId, applicationId, sessionId],
+          responses: {
+            "200": response("Recorder session", "RecorderSession"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/navigate":
+      recorderCommandPath("navigateRecorderSession", "NavigateRecorderSessionRequest"),
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/pause":
+      recorderCommandPath("pauseRecorderSession"),
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/resume":
+      recorderCommandPath("resumeRecorderSession"),
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/stop":
+      recorderCommandPath("stopRecorderSession"),
     "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/workflows/{workflowId}":
       {
         get: {
@@ -473,6 +523,11 @@ export const openApiDocument = {
       RunCreation: schema(runCreationSchema),
       RunListResponse: schema(runListResponseSchema),
       RunExecutionDetails: schema(runExecutionDetailsSchema),
+      CreateRecorderSessionRequest: schema(createRecorderSessionRequestSchema),
+      NavigateRecorderSessionRequest: schema(navigateRecorderSessionRequestSchema),
+      RecorderSession: schema(recorderSessionSchema),
+      RecorderSessionListResponse: schema(recorderSessionListResponseSchema),
+      RecorderEvent: schema(recorderEventSchema),
     },
   },
 } as const;
@@ -488,4 +543,19 @@ function pathParameter(name: string) {
 
 function queryParameter(name: string, valueSchema: Record<string, unknown>) {
   return { name, in: "query", required: false, schema: valueSchema } as const;
+}
+
+function recorderCommandPath(operationId: string, bodySchema?: string) {
+  return {
+    post: {
+      operationId,
+      tags: ["Recorder"],
+      parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+      ...(bodySchema ? { requestBody: requestBody(bodySchema) } : {}),
+      responses: {
+        "200": response("Recorder session updated", "RecorderSession"),
+        default: response("Error", "ApiError"),
+      },
+    },
+  } as const;
 }

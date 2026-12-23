@@ -12,6 +12,10 @@ export type IconName =
   | "home"
   | "more"
   | "play"
+  | "record"
+  | "pause"
+  | "stop"
+  | "browser"
   | "plus"
   | "refresh"
   | "search"
@@ -77,6 +81,27 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   play: <path d="m8 5 11 7-11 7z" />,
+  record: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+    </>
+  ),
+  pause: (
+    <>
+      <path d="M9 6v12" />
+      <path d="M15 6v12" />
+    </>
+  ),
+  stop: <rect x="6" y="6" width="12" height="12" rx="1" />,
+  browser: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18" />
+      <circle cx="7" cy="6.5" r=".5" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="6.5" r=".5" fill="currentColor" stroke="none" />
+    </>
+  ),
   plus: (
     <>
       <path d="M12 5v14" />

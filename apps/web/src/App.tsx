@@ -5,11 +5,19 @@ import { ApplicationsPage } from "./features/applications/ApplicationsPage.js";
 import { DashboardPage } from "./features/dashboard/DashboardPage.js";
 import { DatasetsPage } from "./features/datasets/DatasetsPage.js";
 import { RunsPage } from "./features/runs/RunsPage.js";
+import { RecorderStudioPage } from "./features/recorder/RecorderStudioPage.js";
 import { SetupPage } from "./features/setup/SetupPage.js";
 import { WorkflowStudioPage } from "./features/workflows/WorkflowStudioPage.js";
 import { useWorkspace, WorkspaceProvider } from "./state/WorkspaceContext.js";
 
-const pages = new Set<ProductPage>(["overview", "applications", "workflows", "datasets", "runs"]);
+const pages = new Set<ProductPage>([
+  "overview",
+  "applications",
+  "recorder",
+  "workflows",
+  "datasets",
+  "runs",
+]);
 
 export function App() {
   return (
@@ -66,6 +74,8 @@ function renderPage(page: ProductPage, navigate: (page: ProductPage) => void) {
       return <ApplicationsPage />;
     case "workflows":
       return <WorkflowStudioPage />;
+    case "recorder":
+      return <RecorderStudioPage onOpenWorkflows={() => navigate("workflows")} />;
     case "datasets":
       return <DatasetsPage />;
     case "runs":

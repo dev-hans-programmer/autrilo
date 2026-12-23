@@ -15,6 +15,10 @@ import type {
   Project,
   ProjectListResponse,
   RegisterApplicationRequest,
+  RecorderEvent,
+  RecorderSession,
+  RecorderSessionListResponse,
+  CreateRecorderSessionRequest,
   RunCreation,
   RunExecutionDetails,
   RunListResponse,
@@ -126,6 +130,8 @@ const projectPath = (organizationId: string, projectId: string) =>
   `/organizations/${organizationId}/projects/${projectId}`;
 const applicationPath = (organizationId: string, projectId: string, applicationId: string) =>
   `${projectPath(organizationId, projectId)}/applications/${applicationId}`;
+const recorderPath = (organizationId: string, projectId: string, applicationId: string) =>
+  `${applicationPath(organizationId, projectId, applicationId)}/recorder-sessions`;
 
 export const api = {
   readiness: (signal?: AbortSignal) =>
@@ -304,4 +310,61 @@ export const api = {
     artifactId: string,
   ) =>
     `${apiRoot}${projectPath(organizationId, projectId)}/runs/${runId}/artifacts/${artifactId}/content`,
+
+  listRecorderSessions: (organizationId: string, projectId: string, applicationId: string) =>
+    request<RecorderSessionListResponse>(recorderPath(organizationId, projectId, applicationId)),
+  createRecorderSession: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    body: CreateRecorderSessionRequest,
+  ) =>
+    request<RecorderSession>(recorderPath(organizationId, projectId, applicationId), {
+      method: "POST",
+      actorId,
+      body,
+    }),
+  recorderCommand: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    command: "pause" | "resume" | "stop",
+  ) =>
+    request<RecorderSession>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/${command}`,
+      { method: "POST", actorId },
+    ),
+  navigateRecorderSession: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    url: string,
+  ) =>
+    request<RecorderSession>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/navigate`,
+      { method: "POST", actorId, body: { url } },
+    ),
+  recorderEventSocketUrl: (
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+  ) => {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const path = `${apiRoot}${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/events`;
+    return `${protocol}//${window.location.host}${path}`;
+  },
 };
+
+export function parseRecorderEvent(value: string): RecorderEvent | null {
+  try {
+    return JSON.parse(value) as RecorderEvent;
+  } catch {
+    return null;
+  }
+}

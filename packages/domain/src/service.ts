@@ -233,6 +233,19 @@ export class ControlPlaneService {
     return registration;
   }
 
+  async getEnvironment(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    environmentId: string;
+  }): Promise<Environment> {
+    const environment = await this.repository.getEnvironment(scope);
+    if (!environment) {
+      throw new DomainError("RESOURCE_NOT_FOUND", "Environment not found");
+    }
+    return environment;
+  }
+
   async listApplications(
     scope: { organizationId: string; projectId: string },
     options: { limit: number; cursor?: string | undefined },

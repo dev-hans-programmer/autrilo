@@ -3,6 +3,7 @@ export * from "./datasets.js";
 export * from "./errors.js";
 export * from "./health.js";
 export * from "./openapi.js";
+export * from "./recorder.js";
 export * from "./runs.js";
 export * from "./workflows.js";
 export * from "@flits/workflow";

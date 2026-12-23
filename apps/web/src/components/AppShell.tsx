@@ -2,11 +2,13 @@ import { Icon, type IconName } from "./Icon.js";
 import { useWorkspace } from "../state/WorkspaceContext.js";
 import { shortId } from "../lib/format.js";
 
-export type ProductPage = "overview" | "applications" | "workflows" | "datasets" | "runs";
+export type ProductPage =
+  "overview" | "applications" | "recorder" | "workflows" | "datasets" | "runs";
 
 const navigation: { page: ProductPage; label: string; icon: IconName }[] = [
   { page: "overview", label: "Overview", icon: "home" },
   { page: "applications", label: "Applications", icon: "apps" },
+  { page: "recorder", label: "Live recorder", icon: "record" },
   { page: "workflows", label: "Workflows", icon: "workflow" },
   { page: "datasets", label: "Datasets", icon: "data" },
   { page: "runs", label: "Runs & reports", icon: "activity" },
@@ -178,7 +180,7 @@ export function AppShell(props: {
               {shortId(workspace.observation.requestId)}
             </code>
           )}
-          <span>v0.7.0</span>
+          <span>v0.8.0</span>
         </footer>
       </div>
     </div>
