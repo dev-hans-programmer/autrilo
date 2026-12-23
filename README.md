@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 9 adds the R2 recorder capture engine. A user can launch an isolated Chromium window and see clicks, fills, selections, and navigations become normalized steps in real time. Each element action includes ranked semantic locator candidates, confidence, an element fingerprint, and its page/frame context. Password values are redacted before they leave the browser page.
+Phase 10 adds R3 recorder draft authoring. Captured steps can be reordered, deleted, described, assigned a different ranked locator, and extended with text assertions. Recorder drafts use optimistic revisions and compile through the backend into the existing workflow language before an explicit, idempotent workflow-draft commit.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R2 capture architecture note](docs/architecture/phase-9-recorder-capture.md), [the recorder foundation](docs/architecture/phase-8-recorder-foundation.md), and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R3 authoring architecture note](docs/architecture/phase-10-recorder-authoring.md), [the R2 capture engine](docs/architecture/phase-9-recorder-capture.md), and [architecture decisions](docs/adr/).

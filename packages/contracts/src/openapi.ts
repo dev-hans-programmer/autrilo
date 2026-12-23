@@ -45,6 +45,7 @@ import {
   triggerRunRequestSchema,
 } from "./runs.js";
 import {
+  commitRecorderWorkflowRequestSchema,
   createRecorderSessionRequestSchema,
   navigateRecorderSessionRequestSchema,
   recorderEventSchema,
@@ -52,6 +53,7 @@ import {
   recorderSessionSchema,
   recordedStepListResponseSchema,
   recordedStepSchema,
+  updateRecordedStepsRequestSchema,
 } from "./recorder.js";
 
 const schema = (value: z.ZodType) => z.toJSONSchema(value, { target: "draft-7" });
@@ -100,7 +102,7 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.9.0",
+    version: "0.10.0",
     description:
       "UI-ready tenant discovery, authoring, orchestration and browser execution results.",
   },
@@ -230,6 +232,20 @@ export const openApiDocument = {
           },
         },
       },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/commit":
+      {
+        post: {
+          operationId: "commitRecorderWorkflow",
+          tags: ["Recorder"],
+          parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+          requestBody: requestBody("CommitRecorderWorkflowRequest"),
+          responses: {
+            "200": response("Previously committed workflow", "Workflow"),
+            "201": response("Created workflow draft", "Workflow"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
     "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/workflows": {
       get: {
         operationId: "listWorkflows",
@@ -299,6 +315,16 @@ export const openApiDocument = {
           parameters: [organizationId, projectId, applicationId, sessionId],
           responses: {
             "200": response("Recorded steps", "RecordedStepListResponse"),
+            default: response("Error", "ApiError"),
+          },
+        },
+        put: {
+          operationId: "updateRecordedSteps",
+          tags: ["Recorder"],
+          parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+          requestBody: requestBody("UpdateRecordedStepsRequest"),
+          responses: {
+            "200": response("Updated recorder draft", "RecordedStepListResponse"),
             default: response("Error", "ApiError"),
           },
         },
@@ -544,6 +570,8 @@ export const openApiDocument = {
       RecorderEvent: schema(recorderEventSchema),
       RecordedStep: schema(recordedStepSchema),
       RecordedStepListResponse: schema(recordedStepListResponseSchema),
+      UpdateRecordedStepsRequest: schema(updateRecordedStepsRequestSchema),
+      CommitRecorderWorkflowRequest: schema(commitRecorderWorkflowRequestSchema),
     },
   },
 } as const;

@@ -1,12 +1,15 @@
 import {
+  commitRecorderWorkflowRequestSchema,
   createRecorderSessionRequestSchema,
   identifierSchema,
   navigateRecorderSessionRequestSchema,
+  updateRecordedStepsRequestSchema,
 } from "@flits/contracts";
 import { DomainError, type ControlPlaneService } from "@flits/domain";
 import { getTracer, SpanStatusCode } from "@flits/observability";
 import {
   RecorderSessionError,
+  RecorderCompilationError,
   type RecorderScope,
   type RecorderSessionManager,
 } from "@flits/recorder";
@@ -73,8 +76,56 @@ export function createRecorderRouter(
 
   router.get(`${collectionPath}/:sessionId/steps`, (request, response) => {
     const sessionId = identifierSchema.parse(request.params.sessionId);
-    requireSession(sessions, scopeFrom(request), sessionId);
-    response.status(200).json({ items: sessions.steps(sessionId) });
+    const session = requireSession(sessions, scopeFrom(request), sessionId);
+    response.status(200).json({ items: sessions.steps(sessionId), revision: session.stepRevision });
+  });
+
+  router.put(`${collectionPath}/:sessionId/steps`, (request, response) => {
+    mutationContext(request);
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    const input = updateRecordedStepsRequestSchema.parse(request.body);
+    try {
+      const draft = sessions.updateSteps(scope, sessionId, input.expectedRevision, input.steps);
+      if (!draft) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      response.status(200).json(draft);
+    } catch (error) {
+      throw mapRecorderError(error);
+    }
+  });
+
+  router.post(`${collectionPath}/:sessionId/commit`, async (request, response) => {
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    const input = commitRecorderWorkflowRequestSchema.parse(request.body);
+    const context = mutationContext(request);
+    let commitReserved = false;
+    try {
+      const definition = sessions.beginCommit(scope, sessionId, input.expectedRevision);
+      if (!definition) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      const session = requireSession(sessions, scope, sessionId);
+      if (session.committedWorkflowId) {
+        const workflow = await controlPlane.getWorkflow({
+          ...scope,
+          workflowId: session.committedWorkflowId,
+        });
+        response.status(200).json(workflow);
+        return;
+      }
+      commitReserved = true;
+      const workflow = await observed("recorder.workflow.commit", scope, () =>
+        controlPlane.createWorkflow(
+          scope,
+          { name: input.name, slug: input.slug, definition },
+          context,
+        ),
+      );
+      sessions.markCommitted(scope, sessionId, input.expectedRevision, workflow.id);
+      response.status(201).json(workflow);
+    } catch (error) {
+      if (commitReserved) sessions.releaseCommit(scope, sessionId, input.expectedRevision);
+      throw mapRecorderError(error);
+    }
   });
 
   router.post(`${collectionPath}/:sessionId/pause`, async (request, response) => {
@@ -150,8 +201,15 @@ async function command(
 }
 
 function mapRecorderError(error: unknown): unknown {
+  if (error instanceof RecorderCompilationError) {
+    return new DomainError("VALIDATION_ERROR", error.message, { issues: error.issues });
+  }
   if (!(error instanceof RecorderSessionError)) return error;
-  if (error.code === "CAPACITY_EXCEEDED" || error.code === "INVALID_STATE") {
+  if (
+    error.code === "CAPACITY_EXCEEDED" ||
+    error.code === "INVALID_STATE" ||
+    error.code === "REVISION_CONFLICT"
+  ) {
     return new DomainError("CONFLICT", error.message);
   }
   return new DomainError("VALIDATION_ERROR", error.message);

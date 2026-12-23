@@ -4,8 +4,10 @@ import type {
   RecorderEvent,
   RecorderEventType,
   RecordedStep,
+  RecordedStepListResponse,
   RecorderSession,
   RecorderViewport,
+  WorkflowDefinition,
 } from "@flits/contracts";
 
 import type {
@@ -14,6 +16,7 @@ import type {
   RecorderBrowser,
   RecorderBrowserFactory,
 } from "./browser.js";
+import { compileRecordedSteps } from "./compiler.js";
 import { createRecordedTarget, recordedStepDescription } from "./locator-engine.js";
 import { isRecorderUrlAllowed, normalizeRecorderOrigin, safeRecorderOrigin } from "./policy.js";
 
@@ -44,12 +47,36 @@ export interface RecorderSessionManager {
   subscribe(sessionId: string, listener: RecorderEventListener): () => void;
   events(sessionId: string): RecorderEvent[];
   steps(sessionId: string): RecordedStep[];
+  updateSteps(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+    steps: RecordedStep[],
+  ): RecordedStepListResponse | null;
+  compile(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+  ): WorkflowDefinition | null;
+  beginCommit(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+  ): WorkflowDefinition | null;
+  markCommitted(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+    workflowId: string,
+  ): RecorderSession | null;
+  releaseCommit(scope: RecorderScope, sessionId: string, expectedRevision: number): void;
   close(): Promise<void>;
 }
 
 export class RecorderSessionError extends Error {
   constructor(
-    readonly code: "CAPACITY_EXCEEDED" | "INVALID_STATE" | "ORIGIN_NOT_ALLOWED",
+    readonly code:
+      "CAPACITY_EXCEEDED" | "INVALID_STATE" | "ORIGIN_NOT_ALLOWED" | "REVISION_CONFLICT",
     message: string,
   ) {
     super(message);
@@ -66,6 +93,7 @@ interface ManagedSession {
   listeners: Set<RecorderEventListener>;
   activeFrame: BrowserFrameContext;
   lastCoalescedAction?: { key: string; at: number } | undefined;
+  committingRevision?: number | undefined;
 }
 
 export interface RecorderSessionOptions {
@@ -129,6 +157,8 @@ export class RecorderSessionService implements RecorderSessionManager {
         currentUrl: input.startUrl,
         viewport: input.viewport,
         stepCount: 0,
+        stepRevision: 0,
+        committedWorkflowId: null,
         createdBy: input.createdBy,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
@@ -265,6 +295,100 @@ export class RecorderSessionService implements RecorderSessionManager {
     return [...(this.sessions.get(sessionId)?.steps ?? [])];
   }
 
+  updateSteps(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+    steps: RecordedStep[],
+  ): RecordedStepListResponse | null {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    this.assertRevision(managed, expectedRevision);
+    if (managed.committingRevision !== undefined) {
+      throw new RecorderSessionError(
+        "INVALID_STATE",
+        "The recorder draft is being committed; retry after the commit completes",
+      );
+    }
+    const ids = new Set<string>();
+    for (const step of steps) {
+      assertAllowedUrl(step.url, managed.allowedOrigins);
+      if (ids.has(step.id)) {
+        throw new RecorderSessionError("INVALID_STATE", `Duplicate recorded step ID: ${step.id}`);
+      }
+      ids.add(step.id);
+    }
+    managed.steps = steps.map((step, index) => ({ ...step, sequence: index + 1 }));
+    const revision = managed.value.stepRevision + 1;
+    this.update(managed, {
+      stepCount: managed.steps.length,
+      stepRevision: revision,
+      committedWorkflowId: null,
+    });
+    this.publish(managed, "draft.updated", { revision, stepCount: managed.steps.length });
+    return { items: this.steps(sessionId), revision };
+  }
+
+  compile(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+  ): WorkflowDefinition | null {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    this.assertRevision(managed, expectedRevision);
+    if (["starting", "recording", "stopping"].includes(managed.value.status)) {
+      throw new RecorderSessionError(
+        "INVALID_STATE",
+        "Pause or stop the recorder before creating a workflow draft",
+      );
+    }
+    return compileRecordedSteps(managed.steps);
+  }
+
+  beginCommit(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+  ): WorkflowDefinition | null {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    this.assertRevision(managed, expectedRevision);
+    if (managed.value.committedWorkflowId) return this.compile(scope, sessionId, expectedRevision);
+    if (managed.committingRevision !== undefined) {
+      throw new RecorderSessionError(
+        "INVALID_STATE",
+        "A workflow commit is already in progress for this recorder draft",
+      );
+    }
+    const definition = this.compile(scope, sessionId, expectedRevision);
+    managed.committingRevision = expectedRevision;
+    return definition;
+  }
+
+  markCommitted(
+    scope: RecorderScope,
+    sessionId: string,
+    expectedRevision: number,
+    workflowId: string,
+  ): RecorderSession | null {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    this.assertRevision(managed, expectedRevision);
+    if (managed.committingRevision !== expectedRevision) {
+      throw new RecorderSessionError("INVALID_STATE", "No matching workflow commit is in progress");
+    }
+    managed.committingRevision = undefined;
+    this.update(managed, { committedWorkflowId: workflowId });
+    this.publish(managed, "workflow.committed", { workflowId, revision: expectedRevision });
+    return managed.value;
+  }
+
+  releaseCommit(scope: RecorderScope, sessionId: string, expectedRevision: number): void {
+    const managed = this.scoped(scope, sessionId);
+    if (managed?.committingRevision === expectedRevision) managed.committingRevision = undefined;
+  }
+
   async close(): Promise<void> {
     clearInterval(this.expiryTimer);
     await Promise.all(
@@ -282,6 +406,15 @@ export class RecorderSessionService implements RecorderSessionManager {
 
   private update(managed: ManagedSession, patch: Partial<RecorderSession>) {
     managed.value = { ...managed.value, ...patch, updatedAt: new Date().toISOString() };
+  }
+
+  private assertRevision(managed: ManagedSession, expectedRevision: number) {
+    if (managed.value.stepRevision !== expectedRevision) {
+      throw new RecorderSessionError(
+        "REVISION_CONFLICT",
+        `Recorder draft revision ${expectedRevision} is stale; current revision is ${managed.value.stepRevision}`,
+      );
+    }
   }
 
   private publish(
@@ -346,6 +479,7 @@ export class RecorderSessionService implements RecorderSessionManager {
       url,
       value: null,
       target: null,
+      assertion: null,
       frame: { ...managed.activeFrame, url },
       recordedAt: new Date().toISOString(),
     };
@@ -381,6 +515,7 @@ export class RecorderSessionService implements RecorderSessionManager {
       url: action.frame.url,
       value: action.sensitive ? "{{secret.password}}" : action.value,
       target: createRecordedTarget(action.target, action.sensitive),
+      assertion: null,
       frame: action.frame,
       recordedAt: action.timestamp,
     };
@@ -389,8 +524,9 @@ export class RecorderSessionService implements RecorderSessionManager {
 
   private storeStep(managed: ManagedSession, step: RecordedStep) {
     managed.steps.push(step);
-    this.update(managed, { stepCount: managed.steps.length });
-    this.publish(managed, "action.recorded", { stepId: step.id }, step);
+    const revision = managed.value.stepRevision + 1;
+    this.update(managed, { stepCount: managed.steps.length, stepRevision: revision });
+    this.publish(managed, "action.recorded", { stepId: step.id, revision }, step);
   }
 
   private async fail(managed: ManagedSession, failure: string) {

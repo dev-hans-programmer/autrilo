@@ -180,7 +180,7 @@ export function AppShell(props: {
               {shortId(workspace.observation.requestId)}
             </code>
           )}
-          <span>v0.9.0</span>
+          <span>v0.10.0</span>
         </footer>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { locatorSchema } from "@flits/workflow";
 
-import { identifierSchema } from "./control-plane.js";
+import { displayNameSchema, identifierSchema, slugSchema } from "./control-plane.js";
 
 export const recorderSessionStatusSchema = z.enum([
   "starting",
@@ -41,6 +41,8 @@ export const recorderSessionSchema = z.object({
   currentUrl: z.url().nullable(),
   viewport: recorderViewportSchema,
   stepCount: z.number().int().nonnegative(),
+  stepRevision: z.number().int().nonnegative(),
+  committedWorkflowId: identifierSchema.nullable(),
   createdBy: z.string().min(1).max(255),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -84,25 +86,53 @@ export const recordedTargetSchema = z.object({
   fingerprint: recordedElementFingerprintSchema,
 });
 
+export const recordedAssertionSchema = z
+  .object({
+    expected: z.string().min(1).max(10_000),
+    match: z.enum(["contains", "equals"]),
+  })
+  .strict();
+
 export const recordedStepSchema = z.object({
   id: identifierSchema,
   sequence: z.number().int().positive(),
-  type: z.enum(["goto", "click", "fill", "selectOption"]),
+  type: z.enum(["goto", "click", "fill", "selectOption", "assertText"]),
   description: z.string().min(1).max(500),
   url: z.string().max(2048),
   value: z.string().max(10_000).nullable(),
   target: recordedTargetSchema.nullable(),
+  assertion: recordedAssertionSchema.nullable(),
   frame: recordedFrameSchema,
   recordedAt: z.iso.datetime(),
 });
 
-export const recordedStepListResponseSchema = z.object({ items: z.array(recordedStepSchema) });
+export const recordedStepListResponseSchema = z.object({
+  items: z.array(recordedStepSchema),
+  revision: z.number().int().nonnegative(),
+});
+
+export const updateRecordedStepsRequestSchema = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
+    steps: z.array(recordedStepSchema).min(1).max(500),
+  })
+  .strict();
+
+export const commitRecorderWorkflowRequestSchema = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
+    name: displayNameSchema,
+    slug: slugSchema,
+  })
+  .strict();
 
 export const recorderEventTypeSchema = z.enum([
   "session.created",
   "browser.ready",
   "browser.navigated",
   "action.recorded",
+  "draft.updated",
+  "workflow.committed",
   "recording.paused",
   "recording.resumed",
   "session.stopping",
@@ -132,5 +162,8 @@ export type RecordedFrame = z.infer<typeof recordedFrameSchema>;
 export type RecordedElementFingerprint = z.infer<typeof recordedElementFingerprintSchema>;
 export type LocatorCandidate = z.infer<typeof locatorCandidateSchema>;
 export type RecordedTarget = z.infer<typeof recordedTargetSchema>;
+export type RecordedAssertion = z.infer<typeof recordedAssertionSchema>;
 export type RecordedStep = z.infer<typeof recordedStepSchema>;
 export type RecordedStepListResponse = z.infer<typeof recordedStepListResponseSchema>;
+export type UpdateRecordedStepsRequest = z.infer<typeof updateRecordedStepsRequestSchema>;
+export type CommitRecorderWorkflowRequest = z.infer<typeof commitRecorderWorkflowRequestSchema>;

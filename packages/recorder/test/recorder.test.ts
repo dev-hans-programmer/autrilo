@@ -1,4 +1,4 @@
-import type { RecorderViewport } from "@flits/contracts";
+import type { RecordedStep, RecorderViewport } from "@flits/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -9,6 +9,7 @@ import type {
   RecorderBrowserFactory,
 } from "../src/browser.js";
 import { createRecordedTarget, recordedStepDescription } from "../src/locator-engine.js";
+import { compileRecordedSteps, RecorderCompilationError } from "../src/compiler.js";
 import { isRecorderUrlAllowed, safeRecorderOrigin } from "../src/policy.js";
 import {
   RecorderSessionService,
@@ -215,6 +216,49 @@ describe("recorder session service", () => {
     await service.close();
   });
 
+  it("edits a revisioned draft, compiles assertions and marks the workflow commit", async () => {
+    const factory = new FakeBrowserFactory();
+    const service = createService(factory);
+    const started = await service.start(input());
+    factory.instances[0]?.emitAction(action());
+    await service.pause(scope, started.id);
+
+    expect(service.compile(scope, started.id, 2)?.steps.map((step) => step.type)).toEqual([
+      "goto",
+      "click",
+    ]);
+    const source = service.steps(started.id)[1];
+    expect(source?.target).toBeTruthy();
+    const assertion: RecordedStep = {
+      ...source!,
+      id: "bd34a86e-71e1-4e9a-a189-35a838b862bd",
+      sequence: 3,
+      type: "assertText",
+      description: "Assert search result",
+      value: null,
+      assertion: { expected: "Search", match: "contains" },
+    };
+    const updated = service.updateSteps(scope, started.id, 2, [
+      ...service.steps(started.id),
+      assertion,
+    ]);
+
+    expect(updated).toMatchObject({ revision: 3, items: [{ sequence: 1 }, {}, { sequence: 3 }] });
+    expect(service.compile(scope, started.id, 3)?.steps.at(-1)).toMatchObject({
+      type: "assertText",
+      expected: "Search",
+      match: "contains",
+    });
+    expect(() => service.compile(scope, started.id, 2)).toThrowError(
+      expect.objectContaining({ code: "REVISION_CONFLICT" }),
+    );
+    expect(service.beginCommit(scope, started.id, 3)).not.toBeNull();
+    expect(
+      service.markCommitted(scope, started.id, 3, "90a8cb2e-ef0f-4d30-9dda-7c4243af934f"),
+    ).toMatchObject({ committedWorkflowId: "90a8cb2e-ef0f-4d30-9dda-7c4243af934f" });
+    await service.close();
+  });
+
   it("records browser startup failures and disallowed top-level redirects", async () => {
     const factory = new FakeBrowserFactory();
     factory.openError = new Error("Chromium unavailable");
@@ -254,6 +298,46 @@ describe("recorder session service", () => {
     expect(factory.instances[0]?.closed).toBe(true);
     expect(service.events(started.id).at(-1)?.type).toBe("session.expired");
     await service.close();
+  });
+});
+
+describe("recording compiler boundaries", () => {
+  it("reports frame, tab and incomplete-value issues with step context", () => {
+    const base = recordedStep();
+    const steps: RecordedStep[] = [
+      base,
+      {
+        ...base,
+        id: "7d7c0f5a-fc45-44e4-b2a5-42b085590982",
+        sequence: 2,
+        type: "fill",
+        value: "",
+        target: createRecordedTarget(element(), false),
+      },
+      {
+        ...base,
+        id: "04032c57-4c4c-43ac-a701-4ccfeacf4f0f",
+        sequence: 3,
+        frame: { ...base.frame, isMainFrame: false },
+      },
+      {
+        ...base,
+        id: "c56dcc2e-1dfd-4d30-bb17-09fa996f8b7a",
+        sequence: 4,
+        frame: { ...base.frame, pageId: "page-2" },
+      },
+    ];
+
+    expect(() => compileRecordedSteps(steps)).toThrowError(RecorderCompilationError);
+    try {
+      compileRecordedSteps(steps);
+    } catch (error) {
+      expect((error as RecorderCompilationError).issues.map((item) => item.message)).toEqual([
+        "Fill and selection steps require a non-empty value",
+        "Iframe steps require frame-aware workflow execution",
+        "Multi-tab steps require page-aware workflow execution",
+      ]);
+    }
   });
 });
 
@@ -391,6 +475,22 @@ function element(overrides: Partial<BrowserElementSnapshot> = {}): BrowserElemen
       css: true,
       attributes: {},
     },
+    ...overrides,
+  };
+}
+
+function recordedStep(overrides: Partial<RecordedStep> = {}): RecordedStep {
+  return {
+    id: "83b28a75-cbb4-41d2-9c5d-2e150705a979",
+    sequence: 1,
+    type: "goto",
+    description: "Navigate to example.com",
+    url: "https://example.com",
+    value: null,
+    target: null,
+    assertion: null,
+    frame: { pageId: "page-1", url: "https://example.com", name: "", isMainFrame: true },
+    recordedAt: "2026-12-23T10:00:00.000Z",
     ...overrides,
   };
 }

@@ -1,4 +1,9 @@
-import type { RecorderEvent, RecorderSession } from "@flits/contracts";
+import type {
+  RecordedStep,
+  RecorderEvent,
+  RecorderSession,
+  WorkflowDefinition,
+} from "@flits/contracts";
 import { recorderSessionSchema } from "@flits/contracts";
 import { ControlPlaneService } from "@flits/domain";
 import { InMemoryControlPlaneRepository } from "@flits/persistence";
@@ -88,7 +93,7 @@ describe("recorder session API", () => {
       .expect(200, { items: [session] });
     await request(app)
       .get(`${collectionPath(scope)}/${sessionId}/steps`)
-      .expect(200, { items: [] });
+      .expect(200, { items: [], revision: 0 });
   });
 
   it("requires actor identity for recorder mutations", async () => {
@@ -123,6 +128,34 @@ describe("recorder session API", () => {
     );
   });
 
+  it("updates the recorder draft and commits it to an idempotent workflow draft", async () => {
+    await request(app)
+      .post(collectionPath(scope))
+      .set("x-flits-actor-id", actorId)
+      .send({ startUrl: "https://store.example.com" })
+      .expect(201);
+
+    const updated = await request(app)
+      .put(`${collectionPath(scope)}/${sessionId}/steps`)
+      .set("x-flits-actor-id", actorId)
+      .send({ expectedRevision: 0, steps: [recordedGoto()] })
+      .expect(200);
+    expect(updated.body).toMatchObject({ revision: 1, items: [{ sequence: 1, type: "goto" }] });
+
+    const first = await request(app)
+      .post(`${collectionPath(scope)}/${sessionId}/commit`)
+      .set("x-flits-actor-id", actorId)
+      .send({ expectedRevision: 1, name: "Recorded checkout", slug: "recorded-checkout" })
+      .expect(201);
+    const second = await request(app)
+      .post(`${collectionPath(scope)}/${sessionId}/commit`)
+      .set("x-flits-actor-id", actorId)
+      .send({ expectedRevision: 1, name: "Recorded checkout", slug: "recorded-checkout" })
+      .expect(200);
+
+    expect(second.body.id).toBe(first.body.id);
+  });
+
   it("replays the sequenced lifecycle buffer over WebSocket", async () => {
     await request(app)
       .post(collectionPath(scope))
@@ -154,10 +187,11 @@ describe("recorder session API", () => {
 class FakeRecorderManager implements RecorderSessionManager {
   value: RecorderSession | null = null;
   eventItems: RecorderEvent[] = [];
+  stepItems: RecordedStep[] = [];
   listeners = new Set<RecorderEventListener>();
   readonly start = vi.fn(async (input: StartRecorderSessionInput) => {
     const now = new Date().toISOString();
-    this.value = {
+    const value: RecorderSession = {
       id: sessionId,
       organizationId: input.organizationId,
       projectId: input.projectId,
@@ -168,12 +202,15 @@ class FakeRecorderManager implements RecorderSessionManager {
       currentUrl: input.startUrl,
       viewport: input.viewport,
       stepCount: 0,
+      stepRevision: 0,
+      committedWorkflowId: null,
       createdBy: input.createdBy,
       createdAt: now,
       updatedAt: now,
       expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
       failure: null,
     };
+    this.value = value;
     this.eventItems = [
       {
         sequence: 1,
@@ -183,7 +220,7 @@ class FakeRecorderManager implements RecorderSessionManager {
         data: { startUrl: input.startUrl },
       },
     ];
-    return this.value;
+    return value;
   });
   readonly navigate = vi.fn(async (_scope: RecorderScope, _sessionId: string, url: string) => {
     if (!this.value) return null;
@@ -214,8 +251,37 @@ class FakeRecorderManager implements RecorderSessionManager {
     return this.eventItems;
   }
   steps(_sessionId: string) {
-    return [];
+    return this.stepItems;
   }
+  updateSteps(scope: RecorderScope, id: string, expectedRevision: number, steps: RecordedStep[]) {
+    const value = this.get(scope, id);
+    if (!value) return null;
+    this.stepItems = steps.map((step, index) => ({ ...step, sequence: index + 1 }));
+    this.value = {
+      ...value,
+      stepCount: steps.length,
+      stepRevision: expectedRevision + 1,
+      committedWorkflowId: null,
+    };
+    return { items: this.stepItems, revision: expectedRevision + 1 };
+  }
+  compile(scope: RecorderScope, id: string, _expectedRevision: number): WorkflowDefinition | null {
+    if (!this.get(scope, id)) return null;
+    return {
+      schemaVersion: 1,
+      steps: [{ id: "navigate-1", type: "goto", url: "https://store.example.com" }],
+    };
+  }
+  beginCommit(scope: RecorderScope, id: string, expectedRevision: number) {
+    return this.compile(scope, id, expectedRevision);
+  }
+  markCommitted(scope: RecorderScope, id: string, _expectedRevision: number, workflowId: string) {
+    const value = this.get(scope, id);
+    if (!value) return null;
+    this.value = { ...value, committedWorkflowId: workflowId };
+    return this.value;
+  }
+  releaseCommit(_scope: RecorderScope, _id: string, _expectedRevision: number) {}
   async close() {}
 
   private changeStatus(
@@ -240,4 +306,24 @@ function sameScope(session: RecorderSession, scope: RecorderScope) {
 
 function collectionPath(scope: RecorderScope) {
   return `/api/v1/organizations/${scope.organizationId}/projects/${scope.projectId}/applications/${scope.applicationId}/recorder-sessions`;
+}
+
+function recordedGoto(): RecordedStep {
+  return {
+    id: "61893bd2-5600-49d0-8c59-8592681a9bea",
+    sequence: 1,
+    type: "goto",
+    description: "Navigate to store",
+    url: "https://store.example.com",
+    value: null,
+    target: null,
+    assertion: null,
+    frame: {
+      pageId: "page-1",
+      url: "https://store.example.com",
+      name: "",
+      isMainFrame: true,
+    },
+    recordedAt: "2026-12-23T10:00:00.000Z",
+  };
 }

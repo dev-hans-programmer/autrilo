@@ -1,10 +1,16 @@
-import type { RecorderEvent, RecorderSession, RecorderSessionStatus } from "@flits/contracts";
+import type {
+  Locator,
+  RecordedStep,
+  RecorderEvent,
+  RecorderSession,
+  RecorderSessionStatus,
+} from "@flits/contracts";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { api, ApiClientError, parseRecorderEvent } from "../../api.js";
 import { Icon } from "../../components/Icon.js";
 import { Button, EmptyState, PageHeader } from "../../components/Ui.js";
-import { shortId } from "../../lib/format.js";
+import { shortId, slugify } from "../../lib/format.js";
 import { useWorkspace } from "../../state/WorkspaceContext.js";
 
 const activeStatuses = new Set<RecorderSessionStatus>([
@@ -18,11 +24,16 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
   const workspace = useWorkspace();
   const [session, setSession] = useState<RecorderSession | null>(null);
   const [events, setEvents] = useState<RecorderEvent[]>([]);
+  const [steps, setSteps] = useState<RecordedStep[]>([]);
+  const [stepRevision, setStepRevision] = useState(0);
+  const [draftDirty, setDraftDirty] = useState(false);
   const [environmentId, setEnvironmentId] = useState("");
   const [startUrl, setStartUrl] = useState("");
   const [viewport, setViewport] = useState("1440x900");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [workflowName, setWorkflowName] = useState("Recorded workflow");
+  const [workflowSlug, setWorkflowSlug] = useState("recorded-workflow");
   const [streamState, setStreamState] = useState<"disconnected" | "connecting" | "connected">(
     "disconnected",
   );
@@ -61,6 +72,33 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
 
   useEffect(() => {
     if (!session || !workspace.organizationId || !workspace.projectId || !workspace.applicationId) {
+      setSteps([]);
+      setStepRevision(0);
+      setDraftDirty(false);
+      return;
+    }
+    let current = true;
+    api
+      .listRecordedSteps(
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+      )
+      .then((draft) => {
+        if (!current) return;
+        setSteps(draft.items);
+        setStepRevision(draft.revision);
+        setDraftDirty(false);
+      })
+      .catch((cause: unknown) => current && setError(messageFrom(cause)));
+    return () => {
+      current = false;
+    };
+  }, [session?.id, workspace.applicationId, workspace.organizationId, workspace.projectId]);
+
+  useEffect(() => {
+    if (!session || !workspace.organizationId || !workspace.projectId || !workspace.applicationId) {
       setEvents([]);
       setStreamState("disconnected");
       return;
@@ -88,6 +126,30 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
           : [...current, event].sort((left, right) => left.sequence - right.sequence),
       );
       setSession((current) => (current ? applyEvent(current, event) : current));
+      const recordedStep = event.step;
+      if (recordedStep) {
+        setSteps((current) =>
+          current.some((step) => step.id === recordedStep.id)
+            ? current
+            : [...current, recordedStep].sort((left, right) => left.sequence - right.sequence),
+        );
+      }
+      const revision = eventRevision(event);
+      if (revision !== null) setStepRevision((current) => Math.max(current, revision));
+      if (event.type === "draft.updated") {
+        void api
+          .listRecordedSteps(
+            workspace.organizationId,
+            workspace.projectId,
+            workspace.applicationId,
+            session.id,
+          )
+          .then((draft) => {
+            setSteps(draft.items);
+            setStepRevision(draft.revision);
+            setDraftDirty(false);
+          });
+      }
     });
     return () => socket.close();
   }, [session?.id, workspace.applicationId, workspace.organizationId, workspace.projectId]);
@@ -166,7 +228,71 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
   function reset() {
     setSession(null);
     setEvents([]);
+    setSteps([]);
+    setStepRevision(0);
+    setDraftDirty(false);
     setError("");
+  }
+
+  function changeSteps(next: RecordedStep[]) {
+    setSteps(next.map((step, index) => ({ ...step, sequence: index + 1 })));
+    setDraftDirty(true);
+  }
+
+  async function saveDraft(): Promise<number | null> {
+    if (!session) return null;
+    setBusy("save-draft");
+    setError("");
+    try {
+      const draft = await api.updateRecordedSteps(
+        workspace.actorId,
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+        { expectedRevision: stepRevision, steps },
+      );
+      setSteps(draft.items);
+      setStepRevision(draft.revision);
+      setDraftDirty(false);
+      setSession((current) =>
+        current
+          ? { ...current, stepCount: draft.items.length, stepRevision: draft.revision }
+          : current,
+      );
+      return draft.revision;
+    } catch (cause) {
+      setError(messageFrom(cause));
+      return null;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function commitWorkflow() {
+    if (!session) return;
+    const revision = draftDirty ? await saveDraft() : stepRevision;
+    if (revision === null) return;
+    setBusy("commit");
+    setError("");
+    try {
+      const workflow = await api.commitRecorderWorkflow(
+        workspace.actorId,
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+        { expectedRevision: revision, name: workflowName, slug: workflowSlug },
+      );
+      setSession((current) =>
+        current ? { ...current, committedWorkflowId: workflow.id } : current,
+      );
+      await workspace.refreshWorkflows();
+    } catch (cause) {
+      setError(messageFrom(cause));
+    } finally {
+      setBusy("");
+    }
   }
 
   return (
@@ -177,7 +303,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">CAPTURE ENGINE · R2</span>
+            <span className="recorder-beta">DRAFT AUTHORING · R3</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -206,14 +332,27 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
       ) : session ? (
         <RecorderWorkbench
           busy={busy}
+          draftDirty={draftDirty}
           events={events}
           session={session}
+          steps={steps}
+          stepRevision={stepRevision}
           startUrl={startUrl}
           streamState={streamState}
+          workflowName={workflowName}
+          workflowSlug={workflowSlug}
+          onCommit={commitWorkflow}
           onCommand={command}
+          onDraftSave={saveDraft}
           onNavigate={navigate}
           onReset={reset}
+          onStepsChange={changeSteps}
           onUrlChange={setStartUrl}
+          onWorkflowNameChange={(value) => {
+            setWorkflowName(value);
+            setWorkflowSlug(slugify(value));
+          }}
+          onWorkflowSlugChange={setWorkflowSlug}
         />
       ) : (
         <LaunchRecorder
@@ -358,20 +497,86 @@ function LaunchRecorder(props: {
 
 function RecorderWorkbench(props: {
   busy: string;
+  draftDirty: boolean;
   events: RecorderEvent[];
   session: RecorderSession;
+  steps: RecordedStep[];
+  stepRevision: number;
   startUrl: string;
   streamState: string;
+  workflowName: string;
+  workflowSlug: string;
+  onCommit: () => void;
   onCommand: (name: "pause" | "resume" | "stop") => void;
+  onDraftSave: () => void;
   onNavigate: (event: FormEvent) => void;
   onReset: () => void;
+  onStepsChange: (steps: RecordedStep[]) => void;
   onUrlChange: (value: string) => void;
+  onWorkflowNameChange: (value: string) => void;
+  onWorkflowSlugChange: (value: string) => void;
 }) {
+  const [selectedStepId, setSelectedStepId] = useState("");
   const active = activeStatuses.has(props.session.status);
+  const editable = !["starting", "recording", "stopping"].includes(props.session.status);
+  const selectedStep = props.steps.find((step) => step.id === selectedStepId) ?? props.steps.at(-1);
   const duration = useMemo(
     () => Math.max(0, Math.round((Date.now() - Date.parse(props.session.createdAt)) / 1000)),
     [props.session.createdAt, props.events.length],
   );
+
+  useEffect(() => {
+    if (!selectedStepId && props.steps.length > 0) {
+      setSelectedStepId(props.steps.at(-1)?.id ?? "");
+    }
+  }, [props.steps, selectedStepId]);
+
+  function replaceSelected(next: RecordedStep) {
+    props.onStepsChange(props.steps.map((step) => (step.id === next.id ? next : step)));
+  }
+
+  function moveSelected(direction: -1 | 1) {
+    if (!selectedStep) return;
+    const index = props.steps.findIndex((step) => step.id === selectedStep.id);
+    const destination = index + direction;
+    if (destination < 0 || destination >= props.steps.length) return;
+    const next = [...props.steps];
+    const [step] = next.splice(index, 1);
+    if (!step) return;
+    next.splice(destination, 0, step);
+    props.onStepsChange(next);
+  }
+
+  function removeSelected() {
+    if (!selectedStep || props.steps.length === 1) return;
+    const index = props.steps.findIndex((step) => step.id === selectedStep.id);
+    const next = props.steps.filter((step) => step.id !== selectedStep.id);
+    props.onStepsChange(next);
+    setSelectedStepId(next[Math.min(index, next.length - 1)]?.id ?? "");
+  }
+
+  function addAssertion() {
+    if (!selectedStep?.target) return;
+    const expected =
+      selectedStep.target.fingerprint.text ??
+      selectedStep.target.fingerprint.accessibleName ??
+      "Expected text";
+    const assertion: RecordedStep = {
+      ...selectedStep,
+      id: crypto.randomUUID(),
+      sequence: selectedStep.sequence + 1,
+      type: "assertText",
+      description: `Assert text on ${selectedStep.description.replace(/^(Click|Fill) /, "")}`,
+      value: null,
+      assertion: { expected, match: "contains" },
+      recordedAt: new Date().toISOString(),
+    };
+    const index = props.steps.findIndex((step) => step.id === selectedStep.id);
+    const next = [...props.steps];
+    next.splice(index + 1, 0, assertion);
+    props.onStepsChange(next);
+    setSelectedStepId(assertion.id);
+  }
 
   return (
     <section className="recorder-workbench">
@@ -400,6 +605,14 @@ function RecorderWorkbench(props: {
           </button>
         </form>
         <div className="recorder-controls">
+          <button
+            className="recorder-control"
+            disabled={!editable || !props.draftDirty || Boolean(props.busy)}
+            onClick={props.onDraftSave}
+            type="button"
+          >
+            <Icon name="check" size={14} /> Save edits
+          </button>
           {props.session.status === "recording" ? (
             <button
               className="recorder-control"
@@ -419,6 +632,16 @@ function RecorderWorkbench(props: {
               <Icon name="record" size={15} /> Resume
             </button>
           ) : null}
+          {editable && (
+            <button
+              className="recorder-control recorder-control--commit"
+              disabled={Boolean(props.busy) || props.steps.length === 0}
+              onClick={props.onCommit}
+              type="button"
+            >
+              <Icon name="workflow" size={14} /> Create workflow
+            </button>
+          )}
           {active ? (
             <button
               className="recorder-control recorder-control--stop"
@@ -450,41 +673,31 @@ function RecorderWorkbench(props: {
             <small>{duration}s</small>
           </header>
           <div className="recorder-event-list">
-            {props.events.map((event) =>
-              event.step ? (
-                <article
-                  className={`recorded-step-card recorded-step-card--${event.step.type}`}
-                  key={event.sequence}
-                >
-                  <header>
-                    <span>{event.step.sequence}</span>
-                    <strong>{event.step.type}</strong>
-                    {event.step.target && (
-                      <i
-                        className={`locator-confidence locator-confidence--${event.step.target.confidence}`}
-                      >
-                        {event.step.target.confidence}
-                      </i>
-                    )}
-                  </header>
-                  <p>{event.step.description}</p>
-                  <code>{recordedStepLocator(event)}</code>
-                  {!event.step.frame.isMainFrame && (
-                    <small>Frame: {event.step.frame.name || event.step.frame.url}</small>
+            {props.steps.map((step) => (
+              <article
+                className={`recorded-step-card recorded-step-card--${step.type}${selectedStep?.id === step.id ? " is-selected" : ""}`}
+                key={step.id}
+                onClick={() => setSelectedStepId(step.id)}
+              >
+                <header>
+                  <span>{step.sequence}</span>
+                  <strong>{step.type}</strong>
+                  {step.target && (
+                    <i
+                      className={`locator-confidence locator-confidence--${step.target.confidence}`}
+                    >
+                      {step.target.confidence}
+                    </i>
                   )}
-                </article>
-              ) : (
-                <div className="recorder-event" key={event.sequence}>
-                  <span>{event.sequence}</span>
-                  <div>
-                    <strong>{eventLabel(event)}</strong>
-                    <small>{new Date(event.timestamp).toLocaleTimeString()}</small>
-                  </div>
-                  <i className={event.type === "session.failed" ? "is-error" : ""} />
-                </div>
-              ),
-            )}
-            {props.events.length === 0 && <p>Waiting for the recorder event stream…</p>}
+                </header>
+                <p>{step.description}</p>
+                <code>{recordedStepLocator(step)}</code>
+                {!step.frame.isMainFrame && (
+                  <small>Frame: {step.frame.name || step.frame.url}</small>
+                )}
+              </article>
+            ))}
+            {props.steps.length === 0 && <p>Waiting for the first captured interaction…</p>}
           </div>
         </aside>
 
@@ -530,9 +743,136 @@ function RecorderWorkbench(props: {
 
         <aside className="recorder-inspector">
           <header>
-            <span>SESSION INSPECTOR</span>
+            <span>STEP INSPECTOR</span>
             <Icon name="settings" size={16} />
           </header>
+          {selectedStep && (
+            <section className="recorder-step-editor">
+              <span className="inspector-caption">SELECTED STEP · {selectedStep.sequence}</span>
+              {!editable && <p>Pause recording to edit the captured draft.</p>}
+              <label className="field">
+                <span className="field__label">Description</span>
+                <input
+                  disabled={!editable}
+                  value={selectedStep.description}
+                  onChange={(event) =>
+                    replaceSelected({ ...selectedStep, description: event.target.value })
+                  }
+                />
+              </label>
+              {selectedStep.type === "goto" && (
+                <label className="field">
+                  <span className="field__label">URL</span>
+                  <input
+                    disabled={!editable}
+                    value={selectedStep.url}
+                    onChange={(event) =>
+                      replaceSelected({ ...selectedStep, url: event.target.value })
+                    }
+                  />
+                </label>
+              )}
+              {selectedStep.target && (
+                <label className="field">
+                  <span className="field__label">Primary locator</span>
+                  <select
+                    disabled={!editable}
+                    value={JSON.stringify(selectedStep.target.primary)}
+                    onChange={(event) => {
+                      const candidate = selectedStep.target?.candidates.find(
+                        (item) => JSON.stringify(item.locator) === event.target.value,
+                      );
+                      if (!candidate || !selectedStep.target) return;
+                      replaceSelected({
+                        ...selectedStep,
+                        target: { ...selectedStep.target, primary: candidate.locator },
+                      });
+                    }}
+                  >
+                    {selectedStep.target.candidates.map((candidate) => (
+                      <option
+                        key={`${candidate.source}-${JSON.stringify(candidate.locator)}`}
+                        value={JSON.stringify(candidate.locator)}
+                      >
+                        {candidate.source} · {candidate.score} · {locatorLabel(candidate.locator)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {(selectedStep.type === "fill" || selectedStep.type === "selectOption") && (
+                <label className="field">
+                  <span className="field__label">Value</span>
+                  <input
+                    disabled={!editable}
+                    value={selectedStep.value ?? ""}
+                    onChange={(event) =>
+                      replaceSelected({ ...selectedStep, value: event.target.value })
+                    }
+                  />
+                </label>
+              )}
+              {selectedStep.type === "assertText" && selectedStep.assertion && (
+                <>
+                  <label className="field">
+                    <span className="field__label">Expected text</span>
+                    <textarea
+                      disabled={!editable}
+                      value={selectedStep.assertion.expected}
+                      onChange={(event) =>
+                        replaceSelected({
+                          ...selectedStep,
+                          assertion: { ...selectedStep.assertion!, expected: event.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Match mode</span>
+                    <select
+                      disabled={!editable}
+                      value={selectedStep.assertion.match}
+                      onChange={(event) =>
+                        replaceSelected({
+                          ...selectedStep,
+                          assertion: {
+                            ...selectedStep.assertion!,
+                            match: event.target.value as "contains" | "equals",
+                          },
+                        })
+                      }
+                    >
+                      <option value="contains">Contains</option>
+                      <option value="equals">Equals</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              <div className="recorder-step-actions">
+                <button disabled={!editable} onClick={() => moveSelected(-1)} type="button">
+                  <Icon name="arrowUp" size={13} />
+                </button>
+                <button disabled={!editable} onClick={() => moveSelected(1)} type="button">
+                  <Icon name="arrowDown" size={13} />
+                </button>
+                <button
+                  disabled={!editable || !selectedStep.target}
+                  onClick={addAssertion}
+                  type="button"
+                >
+                  + Assertion
+                </button>
+                <button
+                  className="is-danger"
+                  disabled={!editable || props.steps.length === 1}
+                  onClick={removeSelected}
+                  type="button"
+                >
+                  <Icon name="trash" size={13} />
+                </button>
+              </div>
+            </section>
+          )}
           <section>
             <span className="inspector-caption">CONNECTION</span>
             <dl>
@@ -548,9 +888,40 @@ function RecorderWorkbench(props: {
               </div>
               <div>
                 <dt>Steps captured</dt>
-                <dd>{props.session.stepCount}</dd>
+                <dd>{props.steps.length}</dd>
+              </div>
+              <div>
+                <dt>Draft revision</dt>
+                <dd>{props.stepRevision}</dd>
               </div>
             </dl>
+          </section>
+          <section className="recorder-commit-panel">
+            <span className="inspector-caption">WORKFLOW DRAFT</span>
+            <label className="field">
+              <span className="field__label">Name</span>
+              <input
+                disabled={!editable}
+                value={props.workflowName}
+                onChange={(event) => props.onWorkflowNameChange(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span className="field__label">Slug</span>
+              <input
+                disabled={!editable}
+                value={props.workflowSlug}
+                onChange={(event) => props.onWorkflowSlugChange(event.target.value)}
+              />
+            </label>
+            <button
+              disabled={!editable || Boolean(props.busy)}
+              onClick={props.onCommit}
+              type="button"
+            >
+              <Icon name="workflow" size={14} />
+              {props.session.committedWorkflowId ? "Workflow created" : "Create workflow draft"}
+            </button>
           </section>
           <section>
             <span className="inspector-caption">SESSION</span>
@@ -594,6 +965,8 @@ function applyEvent(session: RecorderSession, event: RecorderEvent): RecorderSes
   };
   const url = typeof event.data.url === "string" ? event.data.url : undefined;
   const failure = typeof event.data.failure === "string" ? event.data.failure : undefined;
+  const revision = eventRevision(event);
+  const workflowId = typeof event.data.workflowId === "string" ? event.data.workflowId : undefined;
   const stepCount = event.step
     ? Math.max(session.stepCount, event.step.sequence)
     : session.stepCount;
@@ -602,37 +975,29 @@ function applyEvent(session: RecorderSession, event: RecorderEvent): RecorderSes
     ...(statusByEvent[event.type] ? { status: statusByEvent[event.type] } : {}),
     ...(url ? { currentUrl: url } : {}),
     ...(failure ? { failure } : {}),
+    ...(revision === null ? {} : { stepRevision: Math.max(session.stepRevision, revision) }),
+    ...(workflowId ? { committedWorkflowId: workflowId } : {}),
     stepCount,
     updatedAt: event.timestamp,
   };
 }
 
-function eventLabel(event: RecorderEvent): string {
-  const labels: Record<RecorderEvent["type"], string> = {
-    "session.created": "Session allocated",
-    "browser.ready": "Browser ready",
-    "browser.navigated": "Page navigated",
-    "action.recorded": "Interaction captured",
-    "recording.paused": "Recording paused",
-    "recording.resumed": "Recording resumed",
-    "session.stopping": "Closing browser",
-    "session.stopped": "Session stopped",
-    "session.expired": "Session expired",
-    "session.failed": "Session failed",
-  };
-  return labels[event.type];
-}
-
-function recordedStepLocator(event: RecorderEvent): string {
-  const step = event.step;
-  if (!step) return "";
+function recordedStepLocator(step: RecordedStep): string {
   if (step.type === "goto") return step.url;
   if (!step.target) return step.description;
-  const locator = step.target.primary;
+  return locatorLabel(step.target.primary);
+}
+
+function locatorLabel(locator: Locator): string {
   if (locator.by === "role") {
     return locator.name ? `role=${locator.role} name=“${locator.name}”` : `role=${locator.role}`;
   }
   return `${locator.by}=“${locator.value}”`;
+}
+
+function eventRevision(event: RecorderEvent): number | null {
+  const revision = event.data.revision;
+  return typeof revision === "number" && Number.isInteger(revision) ? revision : null;
 }
 
 function messageFrom(cause: unknown): string {

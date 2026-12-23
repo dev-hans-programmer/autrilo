@@ -65,6 +65,7 @@ interface WorkspaceContextValue {
   saveDataset: (input: CreateDatasetRequest, existing?: Dataset) => Promise<Dataset | undefined>;
   publishDataset: (dataset: Dataset) => Promise<DatasetPublication | undefined>;
   triggerRun: (input: TriggerRunRequest) => Promise<RunCreation | undefined>;
+  refreshWorkflows: () => Promise<void>;
   refreshRuns: () => Promise<void>;
 }
 
@@ -396,6 +397,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [organizationId, projectId]);
 
+  const refreshWorkflows = useCallback(async () => {
+    if (!organizationId || !projectId || !applicationId) return;
+    try {
+      const page = await api.listWorkflows(organizationId, projectId, applicationId);
+      setWorkflows(page.items);
+    } catch (cause) {
+      reportError(cause, setError);
+    }
+  }, [applicationId, organizationId, projectId]);
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       actorId,
@@ -431,6 +442,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       saveDataset,
       publishDataset,
       triggerRun,
+      refreshWorkflows,
       refreshRuns,
     }),
     [
@@ -456,6 +468,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       publishDataset,
       publishWorkflow,
       refreshRuns,
+      refreshWorkflows,
       runs,
       saveDataset,
       saveWorkflow,

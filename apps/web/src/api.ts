@@ -1,6 +1,8 @@
 import type {
   ApplicationListResponse,
   ApplicationRegistration,
+  CommitRecorderWorkflowRequest,
+  CreateRecorderSessionRequest,
   CreateDatasetRequest,
   CreateEnvironmentRequest,
   CreateOrganizationRequest,
@@ -19,12 +21,12 @@ import type {
   RecordedStepListResponse,
   RecorderSession,
   RecorderSessionListResponse,
-  CreateRecorderSessionRequest,
   RunCreation,
   RunExecutionDetails,
   RunListResponse,
   TriggerRunRequest,
   UpdateDatasetDraftRequest,
+  UpdateRecordedStepsRequest,
   UpdateWorkflowDraftRequest,
   Workflow,
   WorkflowListResponse,
@@ -322,6 +324,30 @@ export const api = {
   ) =>
     request<RecordedStepListResponse>(
       `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/steps`,
+    ),
+  updateRecordedSteps: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    body: UpdateRecordedStepsRequest,
+  ) =>
+    request<RecordedStepListResponse>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/steps`,
+      { method: "PUT", actorId, body },
+    ),
+  commitRecorderWorkflow: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    body: CommitRecorderWorkflowRequest,
+  ) =>
+    request<Workflow>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/commit`,
+      { method: "POST", actorId, body },
     ),
   createRecorderSession: (
     actorId: string,

@@ -2605,9 +2605,14 @@ td code {
   color: #bd3848;
   background: #fff7f8;
 }
+.recorder-control--commit {
+  border-color: #cfd1f5;
+  color: #5257b5;
+  background: #f3f3ff;
+}
 .recorder-workspace {
   display: grid;
-  grid-template-columns: 280px minmax(390px, 1fr) 265px;
+  grid-template-columns: 280px minmax(390px, 1fr) 300px;
   min-height: 608px;
 }
 .recorder-timeline {
@@ -2716,6 +2721,16 @@ td code {
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 2px 8px rgb(30 41 59 / 4%);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.recorded-step-card:hover,
+.recorded-step-card.is-selected {
+  border-color: #aeb2ee;
+  border-left-color: #5b60ca;
+  box-shadow: 0 0 0 2px rgb(91 96 202 / 8%);
 }
 .recorded-step-card--goto {
   border-left-color: #3992cb;
@@ -2723,6 +2738,9 @@ td code {
 .recorded-step-card--fill,
 .recorded-step-card--selectOption {
   border-left-color: #9a67d3;
+}
+.recorded-step-card--assertText {
+  border-left-color: #28a374;
 }
 .recorded-step-card > header {
   display: grid;
@@ -2940,6 +2958,8 @@ td code {
   line-height: 1.45;
 }
 .recorder-inspector {
+  max-height: 608px;
+  overflow: auto;
   border-left: 1px solid #e2e6eb;
   background: white;
 }
@@ -2952,6 +2972,67 @@ td code {
 }
 .recorder-inspector dl {
   margin: 7px 0 0;
+}
+.recorder-step-editor > p {
+  margin: 7px 0 10px;
+  color: #a06b1e;
+  font-size: 8px;
+  line-height: 1.45;
+}
+.recorder-step-editor .field,
+.recorder-commit-panel .field {
+  margin-top: 10px;
+}
+.recorder-step-editor .field input,
+.recorder-step-editor .field select,
+.recorder-step-editor .field textarea,
+.recorder-commit-panel .field input {
+  min-height: 32px;
+  font-size: 8px;
+}
+.recorder-step-editor .field textarea {
+  min-height: 62px;
+  resize: vertical;
+}
+.recorder-step-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 11px;
+}
+.recorder-step-actions button {
+  display: flex;
+  min-width: 28px;
+  height: 28px;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  border: 1px solid #dfe3e9;
+  border-radius: 5px;
+  color: #667085;
+  background: #f8f9fb;
+  font-size: 7px;
+  font-weight: 750;
+}
+.recorder-step-actions button.is-danger {
+  margin-left: auto;
+  color: #b4404d;
+  background: #fff7f8;
+}
+.recorder-commit-panel > button {
+  display: flex;
+  width: 100%;
+  height: 34px;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 11px;
+  border: 1px solid #cfd1f5;
+  border-radius: 6px;
+  color: #5056b3;
+  background: #f3f3ff;
+  font-size: 8px;
+  font-weight: 800;
 }
 .stream-state {
   display: flex;
