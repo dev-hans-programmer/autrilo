@@ -1,4 +1,5 @@
 import type {
+  DatasetDefinition,
   Locator,
   RecordedStep,
   RecorderEvent,
@@ -9,6 +10,7 @@ import type {
   RecordedFrame,
   RecordedTarget,
 } from "@flits/contracts";
+import { datasetDefinitionSchema } from "@flits/contracts";
 import {
   useEffect,
   useMemo,
@@ -25,6 +27,17 @@ import { Icon } from "../../components/Icon.js";
 import { Button, EmptyState, PageHeader } from "../../components/Ui.js";
 import { shortId, slugify } from "../../lib/format.js";
 import { useWorkspace } from "../../state/WorkspaceContext.js";
+import {
+  addDatasetColumn,
+  bindableRecordedValue,
+  bindRecordedStep,
+  collectDatasetBindings,
+  datasetCellLabel,
+  datasetColumns,
+  datasetFieldPattern,
+  readDatasetPath,
+  validateDatasetBindings,
+} from "./datasetBindings.js";
 
 const activeStatuses = new Set<RecorderSessionStatus>([
   "starting",
@@ -147,7 +160,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         setPreview(null);
         setSteps((current) =>
           current.some((step) => step.id === recordedStep.id)
-            ? current
+            ? current.map((step) => (step.id === recordedStep.id ? recordedStep : step))
             : [...current, recordedStep].sort((left, right) => left.sequence - right.sequence),
         );
       }
@@ -369,7 +382,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">LIVE INSPECTOR · R6.4</span>
+            <span className="recorder-beta">DATA BINDINGS · R6.5</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -869,10 +882,30 @@ function RecorderWorkbench(props: {
   onWorkflowNameChange: (value: string) => void;
   onWorkflowSlugChange: (value: string) => void;
 }) {
+  const workspace = useWorkspace();
   const [selectedStepId, setSelectedStepId] = useState("");
+  const [inspectorTab, setInspectorTab] = useState<"step" | "data">("step");
+  const [datasetId, setDatasetId] = useState("");
+  const [previewRowIndex, setPreviewRowIndex] = useState(0);
+  const [columnName, setColumnName] = useState("");
+  const [creatingDataset, setCreatingDataset] = useState(false);
+  const [datasetName, setDatasetName] = useState("Recording data");
+  const [datasetSlug, setDatasetSlug] = useState("recording-data");
+  const [datasetJson, setDatasetJson] = useState(
+    JSON.stringify({ schemaVersion: 1, rows: [{ query: "Playwright" }] }, null, 2),
+  );
+  const [datasetMessage, setDatasetMessage] = useState("");
+  const [datasetError, setDatasetError] = useState("");
   const active = activeStatuses.has(props.session.status);
   const editable = !["starting", "recording", "stopping"].includes(props.session.status);
   const selectedStep = props.steps.find((step) => step.id === selectedStepId) ?? props.steps.at(-1);
+  const selectedDataset = workspace.datasets.find((dataset) => dataset.id === datasetId);
+  const columns = datasetColumns(selectedDataset?.draftDefinition);
+  const previewRow = selectedDataset?.draftDefinition.rows[previewRowIndex];
+  const bindings = collectDatasetBindings(props.steps);
+  const bindingIssues = validateDatasetBindings(bindings, selectedDataset?.draftDefinition);
+  const bindingBlocked = bindingIssues.length > 0;
+  const bindableValue = bindableRecordedValue(selectedStep);
   const duration = useMemo(
     () => Math.max(0, Math.round((Date.now() - Date.parse(props.session.createdAt)) / 1000)),
     [props.session.createdAt, props.events.length],
@@ -883,6 +916,16 @@ function RecorderWorkbench(props: {
       setSelectedStepId(props.steps.at(-1)?.id ?? "");
     }
   }, [props.steps, selectedStepId]);
+
+  useEffect(() => {
+    if (selectedDataset && previewRowIndex >= selectedDataset.draftDefinition.rows.length) {
+      setPreviewRowIndex(Math.max(0, selectedDataset.draftDefinition.rows.length - 1));
+    }
+  }, [previewRowIndex, selectedDataset]);
+
+  useEffect(() => {
+    setColumnName(suggestedDatasetField(selectedStep));
+  }, [selectedStep?.id]);
 
   function replaceSelected(next: RecordedStep) {
     props.onStepsChange(props.steps.map((step) => (step.id === next.id ? next : step)));
@@ -931,6 +974,60 @@ function RecorderWorkbench(props: {
     setSelectedStepId(assertion.id);
   }
 
+  function bindToColumn(path: string) {
+    if (!selectedStep || !editable) return;
+    replaceSelected(bindRecordedStep(selectedStep, path));
+    setDatasetMessage(`Bound step ${selectedStep.sequence} to {{data.${path}}}.`);
+    setDatasetError("");
+  }
+
+  async function createDataset() {
+    setDatasetError("");
+    try {
+      const definition = datasetDefinitionSchema.parse(
+        JSON.parse(datasetJson),
+      ) as DatasetDefinition;
+      const saved = await workspace.saveDataset({
+        name: datasetName.trim(),
+        slug: datasetSlug.trim(),
+        definition,
+      });
+      if (!saved) return;
+      setDatasetId(saved.id);
+      setPreviewRowIndex(0);
+      setCreatingDataset(false);
+      setDatasetMessage(`Created ${saved.name}. Select a column to bind the captured value.`);
+    } catch (cause) {
+      setDatasetError(messageFrom(cause));
+    }
+  }
+
+  async function addColumnAndBind() {
+    if (!selectedDataset || !selectedStep || bindableValue === null) return;
+    const field = columnName.trim();
+    if (!datasetFieldPattern.test(field)) {
+      setDatasetError(
+        "Column names must start with a letter or underscore and use only letters, numbers, underscores or hyphens.",
+      );
+      return;
+    }
+    setDatasetError("");
+    const capturedValue = isDataToken(bindableValue) ? "" : bindableValue;
+    const definition = addDatasetColumn(
+      selectedDataset.draftDefinition,
+      field,
+      previewRowIndex,
+      capturedValue,
+    );
+    const saved = await workspace.saveDataset(
+      { name: selectedDataset.name, slug: selectedDataset.slug, definition },
+      selectedDataset,
+    );
+    if (!saved) return;
+    bindToColumn(field);
+    setDatasetMessage(`Added “${field}” and seeded preview row ${previewRowIndex + 1}.`);
+  }
+
   return (
     <section className="recorder-workbench">
       <header className="recorder-toolbar">
@@ -970,6 +1067,13 @@ function RecorderWorkbench(props: {
             </button>
           )}
           <button
+            className={`recorder-control${inspectorTab === "data" ? " recorder-control--commit" : ""}`}
+            onClick={() => setInspectorTab("data")}
+            type="button"
+          >
+            <Icon name="data" size={14} /> Data{bindings.length > 0 ? ` · ${bindings.length}` : ""}
+          </button>
+          <button
             className="recorder-control"
             disabled={!editable || !props.draftDirty || Boolean(props.busy)}
             onClick={props.onDraftSave}
@@ -999,7 +1103,7 @@ function RecorderWorkbench(props: {
           {editable && (
             <button
               className="recorder-control"
-              disabled={Boolean(props.busy) || props.steps.length === 0}
+              disabled={Boolean(props.busy) || props.steps.length === 0 || bindingBlocked}
               onClick={props.onPreview}
               type="button"
             >
@@ -1009,7 +1113,7 @@ function RecorderWorkbench(props: {
           {editable && (
             <button
               className="recorder-control recorder-control--commit"
-              disabled={Boolean(props.busy) || props.steps.length === 0}
+              disabled={Boolean(props.busy) || props.steps.length === 0 || bindingBlocked}
               onClick={props.onCommit}
               type="button"
             >
@@ -1079,10 +1183,25 @@ function RecorderWorkbench(props: {
 
         <aside className="recorder-inspector">
           <header>
-            <span>STEP INSPECTOR</span>
-            <Icon name="settings" size={16} />
+            <nav className="recorder-inspector-tabs" aria-label="Recorder inspector">
+              <button
+                className={inspectorTab === "step" ? "is-active" : ""}
+                onClick={() => setInspectorTab("step")}
+                type="button"
+              >
+                Step
+              </button>
+              <button
+                className={inspectorTab === "data" ? "is-active" : ""}
+                onClick={() => setInspectorTab("data")}
+                type="button"
+              >
+                Data {bindings.length > 0 && <i>{bindings.length}</i>}
+              </button>
+            </nav>
+            <Icon name={inspectorTab === "data" ? "data" : "settings"} size={16} />
           </header>
-          {selectedStep && (
+          {inspectorTab === "step" && selectedStep && (
             <section className="recorder-step-editor">
               <span className="inspector-caption">SELECTED STEP · {selectedStep.sequence}</span>
               {!editable && <p>Pause recording to edit the captured draft.</p>}
@@ -1269,6 +1388,227 @@ function RecorderWorkbench(props: {
               </div>
             </section>
           )}
+          {inspectorTab === "data" && (
+            <section className="recorder-data-panel">
+              <div className="recorder-data-heading">
+                <div>
+                  <span className="inspector-caption">TEST DATA</span>
+                  <strong>Dataset bindings</strong>
+                </div>
+                <button onClick={() => setCreatingDataset((current) => !current)} type="button">
+                  <Icon name="plus" size={12} /> New
+                </button>
+              </div>
+
+              {creatingDataset ? (
+                <div className="recorder-dataset-create">
+                  <label className="field">
+                    <span className="field__label">Dataset name</span>
+                    <input
+                      value={datasetName}
+                      onChange={(event) => {
+                        setDatasetName(event.target.value);
+                        setDatasetSlug(slugify(event.target.value));
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Slug</span>
+                    <input
+                      value={datasetSlug}
+                      onChange={(event) => setDatasetSlug(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">JSON definition</span>
+                    <textarea
+                      spellCheck={false}
+                      value={datasetJson}
+                      onChange={(event) => setDatasetJson(event.target.value)}
+                    />
+                  </label>
+                  <div className="recorder-data-actions">
+                    <button onClick={() => setCreatingDataset(false)} type="button">
+                      Cancel
+                    </button>
+                    <button
+                      className="is-primary"
+                      disabled={Boolean(workspace.busy) || !workspace.projectId}
+                      onClick={createDataset}
+                      type="button"
+                    >
+                      Create dataset
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label className="field">
+                    <span className="field__label">Data source</span>
+                    <select
+                      value={datasetId}
+                      onChange={(event) => {
+                        setDatasetId(event.target.value);
+                        setPreviewRowIndex(0);
+                        setDatasetMessage("");
+                        setDatasetError("");
+                      }}
+                    >
+                      <option value="">No dataset selected</option>
+                      {workspace.datasets.map((dataset) => (
+                        <option key={dataset.id} value={dataset.id}>
+                          {dataset.name} · {dataset.draftDefinition.rows.length} rows
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {selectedDataset ? (
+                    <>
+                      <div className="recorder-dataset-summary">
+                        <span>
+                          <strong>{selectedDataset.draftDefinition.rows.length}</strong> rows
+                        </span>
+                        <span>
+                          <strong>{columns.length}</strong> columns
+                        </span>
+                        <span>
+                          {selectedDataset.currentVersion
+                            ? `Published v${selectedDataset.currentVersion}`
+                            : "Draft only"}
+                        </span>
+                      </div>
+                      <div className="recorder-row-picker">
+                        <label className="field">
+                          <span className="field__label">Preview row</span>
+                          <select
+                            value={previewRowIndex}
+                            onChange={(event) => setPreviewRowIndex(Number(event.target.value))}
+                          >
+                            {selectedDataset.draftDefinition.rows.map((_, index) => (
+                              <option key={index} value={index}>
+                                Row {index + 1}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          disabled={
+                            Boolean(workspace.busy) ||
+                            selectedDataset.draftDefinition.rows.length === 0
+                          }
+                          onClick={() => void workspace.publishDataset(selectedDataset)}
+                          type="button"
+                        >
+                          Publish
+                        </button>
+                      </div>
+
+                      <div className="recorder-data-columns">
+                        <span className="field__label">Bind selected step</span>
+                        {columns.length === 0 ? (
+                          <p>Add the first column from the captured step below.</p>
+                        ) : (
+                          columns.map((column) => (
+                            <button
+                              disabled={!editable || bindableValue === null}
+                              key={column}
+                              onClick={() => bindToColumn(column)}
+                              type="button"
+                            >
+                              <span>
+                                <strong>{column}</strong>
+                                <small>{datasetCellLabel(previewRow?.[column])}</small>
+                              </span>
+                              <code>{`{{data.${column}}}`}</code>
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="recorder-add-column">
+                        <span className="field__label">Create column from captured value</span>
+                        <div>
+                          <input
+                            disabled={!editable || bindableValue === null}
+                            placeholder="column_name"
+                            value={columnName}
+                            onChange={(event) => setColumnName(event.target.value)}
+                          />
+                          <button
+                            disabled={
+                              !editable || bindableValue === null || Boolean(workspace.busy)
+                            }
+                            onClick={addColumnAndBind}
+                            type="button"
+                          >
+                            Add + bind
+                          </button>
+                        </div>
+                        <small>
+                          {bindableValue === null
+                            ? "Select a URL, input, selection, text assertion or value assertion."
+                            : `Preview seed: ${isDataToken(bindableValue) ? "empty value" : bindableValue}`}
+                        </small>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="recorder-data-empty">
+                      <Icon name="data" size={19} />
+                      <strong>Select or create a dataset</strong>
+                      <p>
+                        Each published row becomes an independent test attempt when this workflow
+                        runs.
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {datasetError && <p className="recorder-data-message is-error">{datasetError}</p>}
+              {datasetMessage && (
+                <p className="recorder-data-message is-success">{datasetMessage}</p>
+              )}
+
+              <div className={`recorder-binding-health${bindingBlocked ? " has-errors" : ""}`}>
+                <header>
+                  <span>Binding health</span>
+                  <strong>
+                    {bindingBlocked
+                      ? `${bindingIssues.length} issue${bindingIssues.length === 1 ? "" : "s"}`
+                      : "Ready"}
+                  </strong>
+                </header>
+                {bindings.length === 0 ? (
+                  <p>No dataset variables are used yet.</p>
+                ) : bindingBlocked ? (
+                  <ul>
+                    {bindingIssues.map((issue) => (
+                      <li key={issue.path}>
+                        <code>{`{{data.${issue.path}}}`}</code>
+                        <span>
+                          {!selectedDataset
+                            ? "Select a dataset"
+                            : issue.missingRows[0] === 0
+                              ? "Dataset has no rows"
+                              : `Missing in row${issue.missingRows.length === 1 ? "" : "s"} ${issue.missingRows.join(", ")}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <ul>
+                    {bindings.map((binding) => (
+                      <li key={binding}>
+                        <code>{`{{data.${binding}}}`}</code>
+                        <span>{datasetCellLabel(readDatasetPath(previewRow ?? {}, binding))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          )}
           <section>
             <span className="inspector-caption">CONNECTION</span>
             <dl>
@@ -1280,7 +1620,11 @@ function RecorderWorkbench(props: {
               </div>
               <div>
                 <dt>Browser mode</dt>
-                <dd>Local window</dd>
+                <dd>
+                  {props.session.browserMode === "embedded-stream"
+                    ? "Embedded stream"
+                    : "Local window"}
+                </dd>
               </div>
               <div>
                 <dt>Steps captured</dt>
@@ -1311,7 +1655,7 @@ function RecorderWorkbench(props: {
               />
             </label>
             <button
-              disabled={!editable || Boolean(props.busy)}
+              disabled={!editable || Boolean(props.busy) || bindingBlocked}
               onClick={props.onPreview}
               type="button"
             >
@@ -1334,7 +1678,7 @@ function RecorderWorkbench(props: {
               </div>
             )}
             <button
-              disabled={!editable || Boolean(props.busy)}
+              disabled={!editable || Boolean(props.busy) || bindingBlocked}
               onClick={props.onCommit}
               type="button"
             >
@@ -1412,6 +1756,29 @@ function locatorLabel(locator: Locator): string {
     return locator.name ? `role=${locator.role} name=“${locator.name}”` : `role=${locator.role}`;
   }
   return `${locator.by}=“${locator.value}”`;
+}
+
+function suggestedDatasetField(step: RecordedStep | undefined): string {
+  if (!step) return "value";
+  if (step.type === "goto") return "url";
+  if (step.type.startsWith("assert")) return "expected";
+  const source =
+    step.target?.fingerprint.accessibleName ??
+    step.target?.fingerprint.attributes.name ??
+    step.target?.fingerprint.attributes.id ??
+    step.description;
+  const field = source
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^[0-9]/, "_$&")
+    .slice(0, 120);
+  return field || "value";
+}
+
+function isDataToken(value: string): boolean {
+  return /^\{\{data\.[a-zA-Z0-9_.-]+\}\}$/.test(value);
 }
 
 function eventRevision(event: RecorderEvent): number | null {

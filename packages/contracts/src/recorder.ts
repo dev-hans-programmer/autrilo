@@ -229,6 +229,7 @@ export const recorderEventTypeSchema = z.enum([
   "browser.ready",
   "browser.navigated",
   "action.recorded",
+  "action.updated",
   "draft.updated",
   "assertion.picker.started",
   "assertion.picker.cancelled",

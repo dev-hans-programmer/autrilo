@@ -11,6 +11,7 @@ import type {
   RecorderBrowserFactory,
 } from "../src/browser.js";
 import { createRecordedTarget, recordedStepDescription } from "../src/locator-engine.js";
+import { dispatchRecorderKey } from "../src/playwright-browser.js";
 import { compileRecordedSteps, RecorderCompilationError } from "../src/compiler.js";
 import { isRecorderUrlAllowed, safeRecorderOrigin } from "../src/policy.js";
 import {
@@ -130,6 +131,26 @@ describe("semantic locator engine", () => {
   });
 });
 
+describe("embedded browser keyboard input", () => {
+  it("uses Playwright keyboard events for Backspace and other non-text keys", async () => {
+    const keyboard = { down: vi.fn(async () => undefined), up: vi.fn(async () => undefined) };
+    const base = {
+      type: "key" as const,
+      key: "Backspace",
+      code: "Backspace",
+      text: "",
+      modifiers: 0,
+      autoRepeat: false,
+    };
+
+    await dispatchRecorderKey(keyboard, { ...base, action: "down" });
+    await dispatchRecorderKey(keyboard, { ...base, action: "up" });
+
+    expect(keyboard.down).toHaveBeenCalledWith("Backspace");
+    expect(keyboard.up).toHaveBeenCalledWith("Backspace");
+  });
+});
+
 describe("recorder session service", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -216,6 +237,70 @@ describe("recorder session service", () => {
     expect(await service.stop(scope, started.id)).toMatchObject({ status: "stopped" });
     await service.close();
     expect(factory.closed).toBe(true);
+  });
+
+  it("updates a consecutive fill on the same field instead of creating duplicate steps", async () => {
+    const factory = new FakeBrowserFactory();
+    const service = createService(factory);
+    const started = await service.start(input());
+    const browser = factory.instances[0]!;
+    const search = element({
+      tag: "input",
+      role: "textbox",
+      accessibleName: "Search",
+      text: null,
+      id: "search",
+      cssPath: "input#search",
+      inputType: "search",
+    });
+
+    browser.emitAction(
+      action({
+        type: "fill",
+        value: "Grey",
+        target: search,
+        timestamp: "2026-12-23T10:00:01.000Z",
+      }),
+    );
+    const firstFill = service.steps(started.id).at(-1)!;
+    browser.emitAction(
+      action({
+        type: "fill",
+        value: "Grey jacket",
+        target: search,
+        timestamp: "2026-12-23T10:00:03.000Z",
+      }),
+    );
+
+    expect(service.steps(started.id)).toHaveLength(2);
+    expect(service.steps(started.id).at(-1)).toMatchObject({
+      id: firstFill.id,
+      sequence: firstFill.sequence,
+      type: "fill",
+      value: "Grey jacket",
+    });
+    expect(service.events(started.id).at(-1)).toMatchObject({
+      type: "action.updated",
+      step: { id: firstFill.id, value: "Grey jacket" },
+    });
+
+    browser.emitAction(action({ target: element({ id: "submit", cssPath: "button#submit" }) }));
+    browser.emitAction(
+      action({
+        type: "fill",
+        value: "Blue jacket",
+        target: search,
+        timestamp: "2026-12-23T10:00:04.000Z",
+      }),
+    );
+
+    expect(service.steps(started.id).map((step) => step.type)).toEqual([
+      "goto",
+      "fill",
+      "click",
+      "fill",
+    ]);
+    await service.close();
   });
 
   it("enforces origin, capacity and state transition policies", async () => {

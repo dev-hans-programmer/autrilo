@@ -632,7 +632,9 @@ export class RecorderSessionService implements RecorderSessionManager {
 
   private recordAction(managed: ManagedSession, action: BrowserActionSnapshot) {
     if (managed.value.status !== "recording") return;
-    if (action.type !== "click") {
+    if (action.type === "click") {
+      managed.lastCoalescedAction = undefined;
+    } else {
       const at = Date.parse(action.timestamp);
       const key = JSON.stringify([
         action.type,
@@ -651,6 +653,7 @@ export class RecorderSessionService implements RecorderSessionManager {
       }
       managed.lastCoalescedAction = { key, at };
     }
+    const previous = managed.steps.at(-1);
     const step: RecordedStep = {
       id: randomUUID(),
       sequence: managed.steps.length + 1,
@@ -666,6 +669,19 @@ export class RecorderSessionService implements RecorderSessionManager {
       frame: action.frame,
       recordedAt: action.timestamp,
     };
+    if (
+      action.type === "fill" &&
+      previous?.type === "fill" &&
+      previous.target &&
+      sameActionTarget(previous, action)
+    ) {
+      this.replaceStep(managed, managed.steps.length - 1, {
+        ...step,
+        id: previous.id,
+        sequence: previous.sequence,
+      });
+      return;
+    }
     this.storeStep(managed, step);
     if (action.type === "assertText") this.publish(managed, "assertion.picker.cancelled");
   }
@@ -675,6 +691,13 @@ export class RecorderSessionService implements RecorderSessionManager {
     const revision = managed.value.stepRevision + 1;
     this.update(managed, { stepCount: managed.steps.length, stepRevision: revision });
     this.publish(managed, "action.recorded", { stepId: step.id, revision }, step);
+  }
+
+  private replaceStep(managed: ManagedSession, index: number, step: RecordedStep) {
+    managed.steps[index] = step;
+    const revision = managed.value.stepRevision + 1;
+    this.update(managed, { stepRevision: revision, committedWorkflowId: null });
+    this.publish(managed, "action.updated", { stepId: step.id, revision }, step);
   }
 
   private async fail(managed: ManagedSession, failure: string) {
@@ -708,6 +731,14 @@ export class RecorderSessionService implements RecorderSessionManager {
         }),
     );
   }
+}
+
+function sameActionTarget(step: RecordedStep, action: BrowserActionSnapshot): boolean {
+  return (
+    step.frame.pageId === action.frame.pageId &&
+    step.frame.url === action.frame.url &&
+    step.target?.fingerprint.cssPath === action.target.cssPath
+  );
 }
 
 function isActive(status: RecorderSession["status"]): boolean {

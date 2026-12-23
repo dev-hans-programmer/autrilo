@@ -4,6 +4,7 @@ import {
   type Browser,
   type BrowserContext,
   type CDPSession,
+  type Keyboard,
   type Page,
 } from "playwright";
 
@@ -165,14 +166,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
       return;
     }
     if (input.type === "key") {
-      await session.send("Input.dispatchKeyEvent", {
-        type: input.action === "down" ? "keyDown" : "keyUp",
-        key: input.key,
-        code: input.code,
-        text: input.action === "down" ? input.text : "",
-        modifiers: input.modifiers,
-        autoRepeat: input.autoRepeat,
-      });
+      await dispatchRecorderKey(page.keyboard, input);
       return;
     }
     const type =
@@ -343,6 +337,14 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
         .catch(() => undefined);
     }
   }
+}
+
+export async function dispatchRecorderKey(
+  keyboard: Pick<Keyboard, "down" | "up">,
+  input: Extract<RecorderLiveInput, { type: "key" }>,
+): Promise<void> {
+  if (input.action === "down") await keyboard.down(input.key);
+  else await keyboard.up(input.key);
 }
 
 function isScreencastFrame(
