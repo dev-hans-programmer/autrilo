@@ -190,6 +190,15 @@ export const recorderEventSchema = z.object({
   step: recordedStepSchema.optional(),
 });
 
+export const persistedRecorderStateSchema = z.object({
+  session: recorderSessionSchema,
+  allowedOrigins: z.array(z.url()).min(1),
+  events: z.array(recorderEventSchema),
+  steps: z.array(recordedStepSchema),
+  activeFrame: recordedFrameSchema,
+  persistedAt: z.iso.datetime(),
+});
+
 export type RecorderSessionStatus = z.infer<typeof recorderSessionStatusSchema>;
 export type RecorderViewport = z.infer<typeof recorderViewportSchema>;
 export type CreateRecorderSessionRequest = z.infer<typeof createRecorderSessionRequestSchema>;
@@ -198,6 +207,7 @@ export type RecorderSession = z.infer<typeof recorderSessionSchema>;
 export type RecorderSessionListResponse = z.infer<typeof recorderSessionListResponseSchema>;
 export type RecorderEvent = z.infer<typeof recorderEventSchema>;
 export type RecorderEventType = z.infer<typeof recorderEventTypeSchema>;
+export type PersistedRecorderState = z.infer<typeof persistedRecorderStateSchema>;
 export type RecordedFrame = z.infer<typeof recordedFrameSchema>;
 export type RecordedElementFingerprint = z.infer<typeof recordedElementFingerprintSchema>;
 export type LocatorCandidate = z.infer<typeof locatorCandidateSchema>;

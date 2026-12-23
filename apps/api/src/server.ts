@@ -83,9 +83,17 @@ export async function startApi(config: ApiConfig) {
           "Recorder event emitted",
         );
       },
+      onPersistenceError(error, sessionId) {
+        logger.error(
+          { error, event: "recorder.persistence.failed", session_id: sessionId },
+          "Recorder state persistence failed",
+        );
+      },
     },
     new PlaywrightRecorderBrowserFactory(config.recorderBrowserHeadless),
+    repository,
   );
+  await recorder.initialize();
   const app = createApp({
     environment: config.nodeEnv,
     logLevel: config.logLevel,

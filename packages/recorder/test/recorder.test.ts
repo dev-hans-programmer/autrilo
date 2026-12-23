@@ -17,6 +17,7 @@ import {
   type RecorderScope,
   type StartRecorderSessionInput,
 } from "../src/session-manager.js";
+import { InMemoryRecorderStateStore, type RecorderStateStore } from "../src/state-store.js";
 
 const scope: RecorderScope = {
   organizationId: "organization-one",
@@ -240,6 +241,28 @@ describe("recorder session service", () => {
     });
     expect(await service.startAssertionPicker(scope, "missing")).toBeNull();
     await service.close();
+  });
+
+  it("restores durable drafts and marks interrupted browsers as failed", async () => {
+    const store = new InMemoryRecorderStateStore();
+    const first = createService(new FakeBrowserFactory(), {}, store);
+    const started = await first.start(input());
+    await vi.waitFor(async () => {
+      expect((await store.loadUnexpired(new Date()))[0]?.session.stepRevision).toBe(1);
+    });
+
+    const recovered = createService(new FakeBrowserFactory(), {}, store);
+    await recovered.initialize();
+    expect(recovered.get(scope, started.id)).toMatchObject({
+      status: "failed",
+      stepRevision: 1,
+      failure: "Recorder browser was interrupted by an API restart",
+    });
+    expect(recovered.steps(started.id)).toMatchObject([{ type: "goto" }]);
+    expect(recovered.events(started.id).at(-1)?.type).toBe("session.failed");
+
+    await first.close();
+    await recovered.close();
   });
 
   it("edits a revisioned draft, compiles assertions and marks the workflow commit", async () => {
@@ -486,6 +509,7 @@ function createService(
     sessionTtlMs: number;
     maxSessions: number;
   }> = {},
+  store?: RecorderStateStore,
 ) {
   return new RecorderSessionService(
     {
@@ -495,6 +519,7 @@ function createService(
       ...overrides,
     },
     factory,
+    store,
   );
 }
 

@@ -38,6 +38,7 @@ import type {
   CreateWorkflowRecord,
 } from "@flits/domain";
 import { DomainError } from "@flits/domain";
+import { persistedRecorderStateSchema, type PersistedRecorderState } from "@flits/contracts";
 import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -52,6 +53,7 @@ import {
   organizations,
   outboxEvents,
   projects,
+  recorderSessionStates,
   runArtifacts,
   runAttempts,
   runs,
@@ -1077,6 +1079,50 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     } catch {
       return false;
     }
+  }
+
+  async save(state: PersistedRecorderState): Promise<void> {
+    const session = state.session;
+    await this.database
+      .insert(recorderSessionStates)
+      .values({
+        id: session.id,
+        organizationId: session.organizationId,
+        projectId: session.projectId,
+        applicationId: session.applicationId,
+        status: session.status,
+        stepRevision: session.stepRevision,
+        snapshot: state,
+        expiresAt: new Date(session.expiresAt),
+        updatedAt: new Date(state.persistedAt),
+      })
+      .onConflictDoUpdate({
+        target: recorderSessionStates.id,
+        set: {
+          status: session.status,
+          stepRevision: session.stepRevision,
+          snapshot: state,
+          expiresAt: new Date(session.expiresAt),
+          updatedAt: new Date(state.persistedAt),
+        },
+      });
+  }
+
+  async loadUnexpired(now: Date): Promise<PersistedRecorderState[]> {
+    const rows = await this.database
+      .select({ snapshot: recorderSessionStates.snapshot })
+      .from(recorderSessionStates)
+      .where(gt(recorderSessionStates.expiresAt, now))
+      .orderBy(asc(recorderSessionStates.updatedAt));
+    return rows.map((row) => persistedRecorderStateSchema.parse(row.snapshot));
+  }
+
+  async deleteExpired(now: Date): Promise<number> {
+    const deleted = await this.database
+      .delete(recorderSessionStates)
+      .where(lte(recorderSessionStates.expiresAt, now))
+      .returning({ id: recorderSessionStates.id });
+    return deleted.length;
   }
 
   async close(): Promise<void> {

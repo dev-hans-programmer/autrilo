@@ -393,6 +393,9 @@ importers:
 
   packages/persistence:
     dependencies:
+      '@flits/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@flits/dataset':
         specifier: workspace:*
         version: link:../dataset

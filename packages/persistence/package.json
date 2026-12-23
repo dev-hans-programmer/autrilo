@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@flits/contracts": "workspace:*",
     "@flits/dataset": "workspace:*",
     "@flits/domain": "workspace:*",
     "@flits/workflow": "workspace:*",

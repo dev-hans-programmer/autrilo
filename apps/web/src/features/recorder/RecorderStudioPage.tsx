@@ -357,7 +357,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">VISUAL ASSERTIONS · R4</span>
+            <span className="recorder-beta">DURABLE RECORDER · R5</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>

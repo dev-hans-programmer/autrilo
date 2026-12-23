@@ -24,4 +24,4 @@ The picker suppresses the selected click, never captures password values, and re
 
 ## Next boundary
 
-R5 should persist recorder drafts and events beyond the API process, introduce remote browser streaming, and move recorder capacity into a separately scalable browser-session service.
+R5 should persist recorder drafts and events beyond the API process. Remote browser streaming and separately scalable browser capacity remain the following deployment boundary.

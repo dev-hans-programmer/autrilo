@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type {
+  PersistedRecorderState,
   RecorderEvent,
   RecorderEventType,
   RecordedStep,
@@ -19,6 +20,7 @@ import type {
 import { compileRecordedSteps } from "./compiler.js";
 import { createRecordedTarget, recordedStepDescription } from "./locator-engine.js";
 import { isRecorderUrlAllowed, normalizeRecorderOrigin, safeRecorderOrigin } from "./policy.js";
+import type { RecorderStateStore } from "./state-store.js";
 
 export interface RecorderScope {
   organizationId: string;
@@ -103,6 +105,7 @@ export interface RecorderSessionOptions {
   sessionTtlMs: number;
   maxSessions: number;
   observe?: ((observation: RecorderObservation) => void) | undefined;
+  onPersistenceError?: ((error: unknown, sessionId: string) => void) | undefined;
 }
 
 export interface RecorderObservation {
@@ -123,16 +126,48 @@ export interface RecorderObservation {
 export class RecorderSessionService implements RecorderSessionManager {
   private readonly sessions = new Map<string, ManagedSession>();
   private readonly expiryTimer: NodeJS.Timeout;
+  private persistenceQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly options: RecorderSessionOptions,
     private readonly browsers: RecorderBrowserFactory,
+    private readonly store?: RecorderStateStore,
   ) {
     this.expiryTimer = setInterval(
       () => void this.expireSessions(),
       Math.min(options.sessionTtlMs, 30_000),
     );
     this.expiryTimer.unref();
+  }
+
+  async initialize(): Promise<void> {
+    if (!this.store) return;
+    const now = new Date();
+    await this.store.deleteExpired(now);
+    for (const persisted of await this.store.loadUnexpired(now)) {
+      if (this.sessions.has(persisted.session.id)) continue;
+      const wasActive = isActive(persisted.session.status);
+      const managed: ManagedSession = {
+        value: wasActive
+          ? {
+              ...persisted.session,
+              status: "failed",
+              failure: "Recorder browser was interrupted by an API restart",
+              updatedAt: now.toISOString(),
+            }
+          : persisted.session,
+        allowedOrigins: new Set(persisted.allowedOrigins),
+        events: [...persisted.events],
+        steps: [...persisted.steps],
+        listeners: new Set(),
+        activeFrame: persisted.activeFrame,
+      };
+      this.sessions.set(managed.value.id, managed);
+      if (wasActive) {
+        this.publish(managed, "session.failed", { failure: managed.value.failure });
+      }
+    }
+    await this.persistenceQueue;
   }
 
   async start(input: StartRecorderSessionInput): Promise<RecorderSession> {
@@ -427,6 +462,7 @@ export class RecorderSessionService implements RecorderSessionManager {
         .map((session) => session.browser?.close()),
     );
     await this.browsers.close();
+    await this.persistenceQueue;
   }
 
   private scoped(scope: RecorderScope, sessionId: string): ManagedSession | null {
@@ -464,6 +500,25 @@ export class RecorderSessionService implements RecorderSessionManager {
     managed.events.push(event);
     this.observe(managed, event);
     for (const listener of managed.listeners) listener(event);
+    this.persist(managed);
+  }
+
+  private persist(managed: ManagedSession): void {
+    if (!this.store) return;
+    const state: PersistedRecorderState = {
+      session: managed.value,
+      allowedOrigins: [...managed.allowedOrigins],
+      events: [...managed.events],
+      steps: [...managed.steps],
+      activeFrame: managed.activeFrame,
+      persistedAt: new Date().toISOString(),
+    };
+    this.persistenceQueue = this.persistenceQueue
+      .then(() => this.store?.save(state))
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        this.options.onPersistenceError?.(error, managed.value.id);
+      });
   }
 
   private observe(managed: ManagedSession, event: RecorderEvent) {

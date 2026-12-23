@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 11 adds R4 visual assertions and context-aware replay. The recorder can pick an element directly in the controlled page, author text, visibility, or value assertions, preview the compiled workflow, and preserve popup and iframe context through execution.
+Phase 12 adds R5 durable recorder recovery. Session metadata, revisioned steps, event history, origin policy, and frame context are persisted in PostgreSQL. Drafts survive API restarts, while interrupted live browsers are explicitly recovered as failed instead of appearing connected.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R4 assertion architecture note](docs/architecture/phase-11-recorder-assertions.md), [the R3 authoring boundary](docs/architecture/phase-10-recorder-authoring.md), and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R5 persistence architecture note](docs/architecture/phase-12-recorder-persistence.md), [the R4 assertion boundary](docs/architecture/phase-11-recorder-assertions.md), and [architecture decisions](docs/adr/).

@@ -13,6 +13,7 @@ import {
 import type { WorkflowDefinition } from "@flits/workflow";
 import type { DatasetDefinition } from "@flits/dataset";
 import type { RunManifest } from "@flits/domain";
+import type { PersistedRecorderState } from "@flits/contracts";
 
 export const organizations = pgTable(
   "organizations",
@@ -126,6 +127,35 @@ export const environments = pgTable(
     uniqueIndex("environments_application_name_unique").on(table.applicationId, table.name),
     foreignKey({
       name: "environments_application_scope_fk",
+      columns: [table.organizationId, table.projectId, table.applicationId],
+      foreignColumns: [applications.organizationId, applications.projectId, applications.id],
+    }).onDelete("restrict"),
+  ],
+);
+
+export const recorderSessionStates = pgTable(
+  "recorder_session_states",
+  {
+    id: uuid("id").primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    status: varchar("status", { length: 32 }).notNull(),
+    stepRevision: integer("step_revision").notNull(),
+    snapshot: jsonb("snapshot").$type<PersistedRecorderState>().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("recorder_states_scope_updated_idx").on(
+      table.organizationId,
+      table.projectId,
+      table.applicationId,
+      table.updatedAt,
+    ),
+    index("recorder_states_expiry_idx").on(table.expiresAt),
+    foreignKey({
+      name: "recorder_states_application_scope_fk",
       columns: [table.organizationId, table.projectId, table.applicationId],
       foreignColumns: [applications.organizationId, applications.projectId, applications.id],
     }).onDelete("restrict"),
@@ -502,6 +532,7 @@ export const schema = {
   applications,
   applicationVersions,
   environments,
+  recorderSessionStates,
   workflows,
   workflowVersions,
   datasets,
