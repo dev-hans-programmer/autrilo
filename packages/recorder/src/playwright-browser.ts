@@ -56,6 +56,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
         ),
       };
       for (const listener of recorder.actionListeners) listener(action);
+      if (action.type === "assertText") void recorder.cancelAssertionPicker();
     });
     await context.addInitScript({
       content: `(() => { const __name = (target) => target; (${installRecorderBridge.toString()})(${JSON.stringify(recorderBinding)}); })();`,
@@ -76,6 +77,14 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     await page.goto(url, { waitUntil: "domcontentloaded" });
   }
 
+  async startAssertionPicker(): Promise<void> {
+    await this.setAssertionPicker(true);
+  }
+
+  async cancelAssertionPicker(): Promise<void> {
+    await this.setAssertionPicker(false);
+  }
+
   async close(): Promise<void> {
     await this.context.close();
   }
@@ -90,6 +99,23 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
 
   onClosed(listener: () => void): void {
     this.closeListeners.add(listener);
+  }
+
+  private async setAssertionPicker(active: boolean): Promise<void> {
+    await Promise.all(
+      this.context.pages().flatMap((page) =>
+        page.frames().map((frame) =>
+          frame
+            .evaluate((enabled) => {
+              const setter = (window as unknown as Record<string, unknown>)[
+                "__flitsSetAssertionPicker"
+              ] as ((value: boolean) => void) | undefined;
+              setter?.(enabled);
+            }, active)
+            .catch(() => undefined),
+        ),
+      ),
+    );
   }
 
   private attachPage(page: Page, defaultTimeoutMs: number) {
@@ -136,7 +162,10 @@ function isActionPayload(value: unknown): value is BrowserActionPayload {
   if (!action.target || typeof action.target !== "object") return false;
   const target = action.target as Partial<BrowserElementSnapshot>;
   return (
-    (action.type === "click" || action.type === "fill" || action.type === "selectOption") &&
+    (action.type === "click" ||
+      action.type === "fill" ||
+      action.type === "selectOption" ||
+      action.type === "assertText") &&
     (action.value === null ||
       (typeof action.value === "string" && action.value.length <= 10_000)) &&
     typeof action.sensitive === "boolean" &&
@@ -154,6 +183,18 @@ function installRecorderBridge(bindingName: string) {
   if (recorderWindow.__flitsRecorderInstalled) return;
   recorderWindow.__flitsRecorderInstalled = true;
   const pendingInputs = new WeakMap<Element, number>();
+  let assertionPickerActive = false;
+  let pickerOverlay: HTMLDivElement | null = null;
+
+  const setAssertionPicker = (active: boolean) => {
+    assertionPickerActive = active;
+    document.documentElement.style.cursor = active ? "crosshair" : "";
+    if (!active) {
+      pickerOverlay?.remove();
+      pickerOverlay = null;
+    }
+  };
+  recorderWindow.__flitsSetAssertionPicker = setAssertionPicker;
 
   const emit = (payload: BrowserActionPayload) => {
     const binding = recorderWindow[bindingName] as
@@ -379,10 +420,53 @@ function installRecorderBridge(bindingName: string) {
   };
 
   document.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!assertionPickerActive) return;
+      const element = elementFrom(event);
+      if (!element || element === pickerOverlay) return;
+      pickerOverlay ??= document.createElement("div");
+      if (!pickerOverlay.isConnected) {
+        Object.assign(pickerOverlay.style, {
+          position: "fixed",
+          pointerEvents: "none",
+          zIndex: "2147483647",
+          border: "2px solid #7c5cff",
+          background: "rgba(124, 92, 255, 0.12)",
+          borderRadius: "4px",
+        });
+        document.documentElement.append(pickerOverlay);
+      }
+      const box = element.getBoundingClientRect();
+      Object.assign(pickerOverlay.style, {
+        left: `${box.left}px`,
+        top: `${box.top}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      });
+    },
+    true,
+  );
+
+  document.addEventListener(
     "click",
     (event) => {
       if (!event.isTrusted) return;
       const element = elementFrom(event);
+      if (assertionPickerActive && element && element !== pickerOverlay) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const target = snapshot(element);
+        setAssertionPicker(false);
+        emit({
+          type: "assertText",
+          value: target.text ?? target.accessibleName ?? "Expected text",
+          sensitive: false,
+          target,
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
       if (!element || isFillable(element) || element instanceof HTMLSelectElement) return;
       emit({
         type: "click",

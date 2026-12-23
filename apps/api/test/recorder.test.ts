@@ -126,6 +126,15 @@ describe("recorder session API", () => {
       sessionId,
       "https://store.example.com/cart",
     );
+
+    await request(app)
+      .post(`${collectionPath(scope)}/${sessionId}/assertion-picker`)
+      .set("x-flits-actor-id", actorId)
+      .expect(200);
+    await request(app)
+      .delete(`${collectionPath(scope)}/${sessionId}/assertion-picker`)
+      .set("x-flits-actor-id", actorId)
+      .expect(200);
   });
 
   it("updates the recorder draft and commits it to an idempotent workflow draft", async () => {
@@ -141,6 +150,15 @@ describe("recorder session API", () => {
       .send({ expectedRevision: 0, steps: [recordedGoto()] })
       .expect(200);
     expect(updated.body).toMatchObject({ revision: 1, items: [{ sequence: 1, type: "goto" }] });
+
+    const preview = await request(app)
+      .post(`${collectionPath(scope)}/${sessionId}/preview`)
+      .set("x-flits-actor-id", actorId)
+      .send({ expectedRevision: 1 })
+      .expect(200);
+    expect(preview.body).toMatchObject({
+      summary: { stepCount: 1, assertionCount: 0, pageCount: 1, frameCount: 0 },
+    });
 
     const first = await request(app)
       .post(`${collectionPath(scope)}/${sessionId}/commit`)
@@ -227,6 +245,12 @@ class FakeRecorderManager implements RecorderSessionManager {
     this.value = { ...this.value, currentUrl: url };
     return this.value;
   });
+  async startAssertionPicker(scope: RecorderScope, id: string) {
+    return this.get(scope, id);
+  }
+  async cancelAssertionPicker(scope: RecorderScope, id: string) {
+    return this.get(scope, id);
+  }
 
   list(scope: RecorderScope) {
     return this.value && sameScope(this.value, scope) ? [this.value] : [];

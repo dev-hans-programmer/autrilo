@@ -32,7 +32,7 @@ export interface BrowserFrameContext {
 }
 
 export interface BrowserActionSnapshot {
-  type: "click" | "fill" | "selectOption";
+  type: "click" | "fill" | "selectOption" | "assertText";
   value: string | null;
   sensitive: boolean;
   target: BrowserElementSnapshot;
@@ -45,6 +45,8 @@ export type BrowserNavigationSnapshot = BrowserFrameContext;
 export interface RecorderBrowser {
   currentUrl(): string;
   navigate(url: string): Promise<void>;
+  startAssertionPicker(): Promise<void>;
+  cancelAssertionPicker(): Promise<void>;
   close(): Promise<void>;
   onNavigated(listener: (navigation: BrowserNavigationSnapshot) => void): void;
   onAction(listener: (action: BrowserActionSnapshot) => void): void;

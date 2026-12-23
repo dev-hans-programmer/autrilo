@@ -23,7 +23,7 @@ import { createRecorderRouter } from "./routes/recorder.js";
 import { createWorkflowRouter } from "./routes/workflows.js";
 import type { ArtifactContentReader } from "./artifact-reader.js";
 
-const version = "0.10.0";
+const version = "0.11.0";
 const tracer = getTracer("@flits/api");
 
 export interface AppOptions {

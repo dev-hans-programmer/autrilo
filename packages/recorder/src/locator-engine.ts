@@ -34,7 +34,7 @@ export function createRecordedTarget(
 }
 
 export function recordedStepDescription(
-  type: "click" | "fill" | "selectOption",
+  type: "click" | "fill" | "selectOption" | "assertText",
   snapshot: BrowserElementSnapshot,
 ): string {
   const name =
@@ -47,6 +47,7 @@ export function recordedStepDescription(
   const concise = truncate(name.trim(), 80);
   if (type === "fill") return `Fill “${concise}”`;
   if (type === "selectOption") return `Select an option in “${concise}”`;
+  if (type === "assertText") return `Assert text on “${concise}”`;
   return `Click “${concise}”`;
 }
 

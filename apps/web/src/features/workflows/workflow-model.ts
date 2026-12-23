@@ -7,6 +7,8 @@ export const stepTypes: WorkflowStep["type"][] = [
   "selectOption",
   "waitFor",
   "assertText",
+  "assertVisible",
+  "assertValue",
   "extractText",
   "screenshot",
 ];
@@ -27,6 +29,8 @@ export const stepLabels: Record<WorkflowStep["type"], string> = {
   selectOption: "Select option",
   waitFor: "Wait for element",
   assertText: "Assert text",
+  assertVisible: "Assert visibility",
+  assertValue: "Assert input value",
   extractText: "Extract text",
   screenshot: "Screenshot",
 };
@@ -46,6 +50,10 @@ export function createStep(type: WorkflowStep["type"], index: number): WorkflowS
     case "waitFor":
       return { id, type, locator, state: "visible", timeoutMs: 30_000 };
     case "assertText":
+      return { id, type, locator, expected: "", match: "contains", timeoutMs: 30_000 };
+    case "assertVisible":
+      return { id, type, locator, state: "visible", timeoutMs: 30_000 };
+    case "assertValue":
       return { id, type, locator, expected: "", match: "contains", timeoutMs: 30_000 };
     case "extractText":
       return { id, type, locator, saveAs: "extractedText", timeoutMs: 30_000 };
@@ -100,7 +108,10 @@ export function stepSummary(step: WorkflowStep) {
     case "waitFor":
       return locatorSummary(step.locator);
     case "assertText":
+    case "assertValue":
       return `${locatorSummary(step.locator)} ${step.match ?? "contains"} “${step.expected}”`;
+    case "assertVisible":
+      return `${locatorSummary(step.locator)} is ${step.state}`;
     case "extractText":
       return `${locatorSummary(step.locator)} → ${step.saveAs}`;
     case "screenshot":

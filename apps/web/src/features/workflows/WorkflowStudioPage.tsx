@@ -441,6 +441,40 @@ function StepInspector({
             </Field>
           </>
         )}
+        {step.type === "assertVisible" && (
+          <Field label="Expected state">
+            <select
+              value={step.state}
+              onChange={(event) =>
+                onChange({ ...step, state: event.target.value as "visible" | "hidden" })
+              }
+            >
+              <option value="visible">Visible</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </Field>
+        )}
+        {step.type === "assertValue" && (
+          <>
+            <Field label="Expected value">
+              <input
+                value={step.expected}
+                onChange={(event) => onChange({ ...step, expected: event.target.value })}
+              />
+            </Field>
+            <Field label="Match">
+              <select
+                value={step.match ?? "contains"}
+                onChange={(event) =>
+                  onChange({ ...step, match: event.target.value as "contains" | "equals" })
+                }
+              >
+                <option value="contains">Contains</option>
+                <option value="equals">Equals</option>
+              </select>
+            </Field>
+          </>
+        )}
         {step.type === "extractText" && (
           <Field label="Save output as">
             <input
@@ -557,6 +591,8 @@ function StepIcon({ type }: { type: WorkflowStep["type"] }) {
     selectOption: "≡",
     waitFor: "◷",
     assertText: "✓",
+    assertVisible: "◉",
+    assertValue: "=",
     extractText: "{}",
     screenshot: "▣",
   };
@@ -570,6 +606,8 @@ const stepDescription: Record<WorkflowStep["type"], string> = {
   selectOption: "Choose a value from a select",
   waitFor: "Wait for an element state",
   assertText: "Validate visible or attached text",
+  assertVisible: "Validate that an element is visible or hidden",
+  assertValue: "Validate the current value of a form control",
   extractText: "Store text as an output",
   screenshot: "Capture visual evidence",
 };

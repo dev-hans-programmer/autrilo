@@ -1,7 +1,8 @@
 import type { DatasetRow } from "@flits/dataset";
-import type { Locator, WorkflowDefinition, WorkflowStep } from "@flits/workflow";
+import type { ExecutionContext, Locator, WorkflowDefinition, WorkflowStep } from "@flits/workflow";
 
 export interface BrowserSession {
+  useContext(context?: ExecutionContext): Promise<void>;
   goto(
     url: string,
     options: {
@@ -18,6 +19,7 @@ export interface BrowserSession {
     timeoutMs?: number,
   ): Promise<void>;
   textContent(locator: Locator, timeoutMs?: number): Promise<string>;
+  inputValue(locator: Locator, timeoutMs?: number): Promise<string>;
   screenshot(options: { fullPage: boolean }): Promise<Uint8Array>;
   close(): Promise<void>;
 }
@@ -172,6 +174,7 @@ async function executeStep(
   artifacts: ExecutionArtifactPayload[],
 ): Promise<string | null> {
   const context: TemplateContext = { ...input, outputs };
+  await input.session.useContext(step.context);
   switch (step.type) {
     case "goto": {
       const target = await resolveTemplate(step.url, context);
@@ -222,6 +225,23 @@ async function executeStep(
       if (!matches) {
         throw new ExecutionFailure("ASSERTION_FAILED", "Text assertion did not match");
       }
+      return null;
+    }
+    case "assertVisible":
+      await input.session.waitFor(
+        await resolveLocator(step.locator, context),
+        step.state,
+        step.timeoutMs,
+      );
+      return null;
+    case "assertValue": {
+      const actual = await input.session.inputValue(
+        await resolveLocator(step.locator, context),
+        step.timeoutMs,
+      );
+      const expected = await resolveTemplate(step.expected, context);
+      const matches = step.match === "equals" ? actual === expected : actual.includes(expected);
+      if (!matches) throw new ExecutionFailure("ASSERTION_FAILED", "Value assertion did not match");
       return null;
     }
     case "extractText": {

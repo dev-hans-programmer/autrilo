@@ -21,6 +21,7 @@ import type {
   RecordedStepListResponse,
   RecorderSession,
   RecorderSessionListResponse,
+  RecorderWorkflowPreview,
   RunCreation,
   RunExecutionDetails,
   RunListResponse,
@@ -57,7 +58,7 @@ export class ApiClientError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   actorId?: string;
   body?: unknown;
   idempotencyKey?: string;
@@ -348,6 +349,30 @@ export const api = {
     request<Workflow>(
       `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/commit`,
       { method: "POST", actorId, body },
+    ),
+  previewRecorderWorkflow: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    expectedRevision: number,
+  ) =>
+    request<RecorderWorkflowPreview>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/preview`,
+      { method: "POST", actorId, body: { expectedRevision } },
+    ),
+  recorderAssertionPicker: (
+    actorId: string,
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+    active: boolean,
+  ) =>
+    request<RecorderSession>(
+      `${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/assertion-picker`,
+      { method: active ? "POST" : "DELETE", actorId },
     ),
   createRecorderSession: (
     actorId: string,

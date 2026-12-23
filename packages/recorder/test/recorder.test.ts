@@ -216,6 +216,32 @@ describe("recorder session service", () => {
     await service.close();
   });
 
+  it("arms and cancels visual assertion picking only while recording", async () => {
+    const factory = new FakeBrowserFactory();
+    const service = createService(factory);
+    const started = await service.start(input());
+    const browser = factory.instances[0]!;
+
+    await expect(service.startAssertionPicker(scope, started.id)).resolves.toMatchObject({
+      status: "recording",
+    });
+    expect(browser.assertionPickerActive).toBe(true);
+    browser.emitAction(action({ type: "assertText", value: "Search results" }));
+    expect(service.steps(started.id).at(-1)).toMatchObject({
+      type: "assertText",
+      assertion: { kind: "text", expected: "Search results", match: "contains" },
+    });
+    await service.cancelAssertionPicker(scope, started.id);
+    expect(browser.assertionPickerActive).toBe(false);
+
+    await service.pause(scope, started.id);
+    await expect(service.startAssertionPicker(scope, started.id)).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+    expect(await service.startAssertionPicker(scope, "missing")).toBeNull();
+    await service.close();
+  });
+
   it("edits a revisioned draft, compiles assertions and marks the workflow commit", async () => {
     const factory = new FakeBrowserFactory();
     const service = createService(factory);
@@ -236,7 +262,7 @@ describe("recorder session service", () => {
       type: "assertText",
       description: "Assert search result",
       value: null,
-      assertion: { expected: "Search", match: "contains" },
+      assertion: { kind: "text", expected: "Search", match: "contains" },
     };
     const updated = service.updateSteps(scope, started.id, 2, [
       ...service.steps(started.id),
@@ -302,7 +328,44 @@ describe("recorder session service", () => {
 });
 
 describe("recording compiler boundaries", () => {
-  it("reports frame, tab and incomplete-value issues with step context", () => {
+  it("compiles text, visibility and value assertion contracts", () => {
+    const base = {
+      ...recordedStep(),
+      target: createRecordedTarget(element(), false),
+    };
+    const definition = compileRecordedSteps([
+      {
+        ...base,
+        type: "assertText",
+        assertion: { kind: "text", expected: "Results", match: "contains" },
+      },
+      {
+        ...base,
+        id: "04032c57-4c4c-43ac-a701-4ccfeacf4f0f",
+        sequence: 2,
+        type: "assertVisible",
+        assertion: { kind: "visible", state: "visible" },
+      },
+      {
+        ...base,
+        id: "c56dcc2e-1dfd-4d30-bb17-09fa996f8b7a",
+        sequence: 3,
+        type: "assertValue",
+        assertion: { kind: "value", expected: "query", match: "equals" },
+      },
+    ]);
+    expect(definition.steps.map((step) => step.type)).toEqual([
+      "assertText",
+      "assertVisible",
+      "assertValue",
+    ]);
+
+    expect(() =>
+      compileRecordedSteps([{ ...base, type: "assertText", assertion: null }]),
+    ).toThrowError(RecorderCompilationError);
+  });
+
+  it("compiles frame and page context while reporting incomplete values", () => {
     const base = recordedStep();
     const steps: RecordedStep[] = [
       base,
@@ -334,10 +397,14 @@ describe("recording compiler boundaries", () => {
     } catch (error) {
       expect((error as RecorderCompilationError).issues.map((item) => item.message)).toEqual([
         "Fill and selection steps require a non-empty value",
-        "Iframe steps require frame-aware workflow execution",
-        "Multi-tab steps require page-aware workflow execution",
       ]);
     }
+    const compiled = compileRecordedSteps(steps.filter((step) => step.sequence !== 2));
+    expect(compiled.steps[1]?.context).toEqual({
+      pageId: "page-1",
+      frame: { name: "", url: "https://example.com" },
+    });
+    expect(compiled.steps[2]?.context).toEqual({ pageId: "page-2" });
   });
 });
 
@@ -364,6 +431,7 @@ class FakeBrowser implements RecorderBrowser {
   private actions: ((action: BrowserActionSnapshot) => void)[] = [];
   private closeListeners: (() => void)[] = [];
   closed = false;
+  assertionPickerActive = false;
 
   constructor(readonly viewport: RecorderViewport) {}
 
@@ -374,6 +442,12 @@ class FakeBrowser implements RecorderBrowser {
   async navigate(url: string) {
     this.url = url;
     this.emitNavigation(url);
+  }
+  async startAssertionPicker() {
+    this.assertionPickerActive = true;
+  }
+  async cancelAssertionPicker() {
+    this.assertionPickerActive = false;
   }
 
   async close() {

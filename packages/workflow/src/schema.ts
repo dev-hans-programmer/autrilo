@@ -8,6 +8,19 @@ const stepIdSchema = z
 const templateValueSchema = z.string().min(1).max(10_000);
 const timeoutSchema = z.number().int().min(100).max(120_000).optional();
 
+export const executionContextSchema = z
+  .object({
+    pageId: z.string().min(1).max(80),
+    frame: z
+      .object({
+        name: z.string().max(500),
+        url: z.string().max(2_048),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const locatorSchema = z.discriminatedUnion("by", [
   z
     .object({
@@ -31,6 +44,7 @@ const gotoStepSchema = z
     url: templateValueSchema,
     waitUntil: z.enum(["commit", "domcontentloaded", "load", "networkidle"]).optional(),
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -40,6 +54,7 @@ const clickStepSchema = z
     type: z.literal("click"),
     locator: locatorSchema,
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -50,6 +65,7 @@ const fillStepSchema = z
     locator: locatorSchema,
     value: templateValueSchema,
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -60,6 +76,7 @@ const selectOptionStepSchema = z
     locator: locatorSchema,
     value: templateValueSchema,
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -70,6 +87,7 @@ const waitForStepSchema = z
     locator: locatorSchema,
     state: z.enum(["attached", "detached", "visible", "hidden"]),
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -81,6 +99,30 @@ const assertTextStepSchema = z
     expected: templateValueSchema,
     match: z.enum(["contains", "equals"]).optional(),
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const assertVisibleStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("assertVisible"),
+    locator: locatorSchema,
+    state: z.enum(["visible", "hidden"]),
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
+  })
+  .strict();
+
+const assertValueStepSchema = z
+  .object({
+    id: stepIdSchema,
+    type: z.literal("assertValue"),
+    locator: locatorSchema,
+    expected: templateValueSchema,
+    match: z.enum(["contains", "equals"]).optional(),
+    timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -95,6 +137,7 @@ const extractTextStepSchema = z
       .max(80)
       .regex(/^[a-z][a-zA-Z0-9]*$/, "Use a camelCase variable name"),
     timeoutMs: timeoutSchema,
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -104,6 +147,7 @@ const screenshotStepSchema = z
     type: z.literal("screenshot"),
     name: z.string().min(1).max(120),
     fullPage: z.boolean().optional(),
+    context: executionContextSchema.optional(),
   })
   .strict();
 
@@ -114,6 +158,8 @@ export const workflowStepSchema = z.discriminatedUnion("type", [
   selectOptionStepSchema,
   waitForStepSchema,
   assertTextStepSchema,
+  assertVisibleStepSchema,
+  assertValueStepSchema,
   extractTextStepSchema,
   screenshotStepSchema,
 ]);
@@ -126,5 +172,6 @@ export const workflowDefinitionSchema = z
   .strict();
 
 export type Locator = z.infer<typeof locatorSchema>;
+export type ExecutionContext = z.infer<typeof executionContextSchema>;
 export type WorkflowStep = z.infer<typeof workflowStepSchema>;
 export type WorkflowDefinition = z.infer<typeof workflowDefinitionSchema>;

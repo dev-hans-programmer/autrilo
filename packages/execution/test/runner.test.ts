@@ -7,6 +7,8 @@ class FakeSession implements BrowserSession {
   readonly calls: string[] = [];
   closed = false;
 
+  async useContext() {}
+
   async goto(url: string) {
     this.calls.push(`goto:${url}`);
   }
@@ -25,6 +27,9 @@ class FakeSession implements BrowserSession {
   async textContent(locator: Locator) {
     return locator.by === "text" ? locator.value : "Welcome Hasan";
   }
+  async inputValue() {
+    return "expected value";
+  }
   async screenshot() {
     return new Uint8Array([1, 2, 3]);
   }
@@ -36,6 +41,40 @@ class FakeSession implements BrowserSession {
 const secrets = { resolve: async () => "secret-value" };
 
 describe("workflow execution engine", () => {
+  it("executes visibility and value assertions", async () => {
+    const session = new FakeSession();
+    const result = await executeWorkflow({
+      definition: {
+        schemaVersion: 1,
+        steps: [
+          {
+            id: "visible",
+            type: "assertVisible",
+            locator: { by: "testId", value: "result" },
+            state: "visible",
+            context: { pageId: "page-1" },
+          },
+          {
+            id: "value",
+            type: "assertValue",
+            locator: { by: "label", value: "Query" },
+            expected: "expected value",
+            match: "equals",
+          },
+        ],
+      },
+      baseUrl: "https://example.com",
+      allowedOrigins: ["https://example.com"],
+      environment: {},
+      secretReferences: {},
+      data: {},
+      session,
+      secretProvider: secrets,
+    });
+    expect(result.status).toBe("succeeded");
+    expect(session.calls).toContain("wait:visible");
+  });
+
   it("executes generic steps with data, environment and output templates", async () => {
     const session = new FakeSession();
     const result = await executeWorkflow({

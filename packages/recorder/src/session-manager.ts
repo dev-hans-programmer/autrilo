@@ -43,6 +43,8 @@ export interface RecorderSessionManager {
   pause(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   resume(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   navigate(scope: RecorderScope, sessionId: string, url: string): Promise<RecorderSession | null>;
+  startAssertionPicker(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
+  cancelAssertionPicker(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   stop(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   subscribe(sessionId: string, listener: RecorderEventListener): () => void;
   events(sessionId: string): RecorderEvent[];
@@ -266,6 +268,34 @@ export class RecorderSessionService implements RecorderSessionManager {
     assertAllowedUrl(url, managed.allowedOrigins);
     await managed.browser.navigate(url);
     this.update(managed, { currentUrl: managed.browser.currentUrl() });
+    return managed.value;
+  }
+
+  async startAssertionPicker(
+    scope: RecorderScope,
+    sessionId: string,
+  ): Promise<RecorderSession | null> {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    if (managed.value.status !== "recording" || !managed.browser) {
+      throw new RecorderSessionError(
+        "INVALID_STATE",
+        "Assertion picking requires active recording",
+      );
+    }
+    await managed.browser.startAssertionPicker();
+    this.publish(managed, "assertion.picker.started");
+    return managed.value;
+  }
+
+  async cancelAssertionPicker(
+    scope: RecorderScope,
+    sessionId: string,
+  ): Promise<RecorderSession | null> {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    await managed.browser?.cancelAssertionPicker();
+    this.publish(managed, "assertion.picker.cancelled");
     return managed.value;
   }
 
@@ -515,11 +545,15 @@ export class RecorderSessionService implements RecorderSessionManager {
       url: action.frame.url,
       value: action.sensitive ? "{{secret.password}}" : action.value,
       target: createRecordedTarget(action.target, action.sensitive),
-      assertion: null,
+      assertion:
+        action.type === "assertText"
+          ? { kind: "text", expected: action.value ?? "Expected text", match: "contains" }
+          : null,
       frame: action.frame,
       recordedAt: action.timestamp,
     };
     this.storeStep(managed, step);
+    if (action.type === "assertText") this.publish(managed, "assertion.picker.cancelled");
   }
 
   private storeStep(managed: ManagedSession, step: RecordedStep) {

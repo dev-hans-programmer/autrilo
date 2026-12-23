@@ -48,9 +48,11 @@ import {
   commitRecorderWorkflowRequestSchema,
   createRecorderSessionRequestSchema,
   navigateRecorderSessionRequestSchema,
+  previewRecorderWorkflowRequestSchema,
   recorderEventSchema,
   recorderSessionListResponseSchema,
   recorderSessionSchema,
+  recorderWorkflowPreviewSchema,
   recordedStepListResponseSchema,
   recordedStepSchema,
   updateRecordedStepsRequestSchema,
@@ -245,6 +247,24 @@ export const openApiDocument = {
             default: response("Error", "ApiError"),
           },
         },
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/preview":
+      {
+        post: {
+          operationId: "previewRecorderWorkflow",
+          tags: ["Recorder"],
+          parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+          requestBody: requestBody("PreviewRecorderWorkflowRequest"),
+          responses: {
+            "200": response("Compiled workflow preview", "RecorderWorkflowPreview"),
+            default: response("Error", "ApiError"),
+          },
+        },
+      },
+    "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/recorder-sessions/{sessionId}/assertion-picker":
+      {
+        post: recorderCommandOperation("startRecorderAssertionPicker"),
+        delete: recorderCommandOperation("cancelRecorderAssertionPicker"),
       },
     "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/workflows": {
       get: {
@@ -572,6 +592,8 @@ export const openApiDocument = {
       RecordedStepListResponse: schema(recordedStepListResponseSchema),
       UpdateRecordedStepsRequest: schema(updateRecordedStepsRequestSchema),
       CommitRecorderWorkflowRequest: schema(commitRecorderWorkflowRequestSchema),
+      PreviewRecorderWorkflowRequest: schema(previewRecorderWorkflowRequestSchema),
+      RecorderWorkflowPreview: schema(recorderWorkflowPreviewSchema),
     },
   },
 } as const;
@@ -590,16 +612,18 @@ function queryParameter(name: string, valueSchema: Record<string, unknown>) {
 }
 
 function recorderCommandPath(operationId: string, bodySchema?: string) {
+  return { post: recorderCommandOperation(operationId, bodySchema) } as const;
+}
+
+function recorderCommandOperation(operationId: string, bodySchema?: string) {
   return {
-    post: {
-      operationId,
-      tags: ["Recorder"],
-      parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
-      ...(bodySchema ? { requestBody: requestBody(bodySchema) } : {}),
-      responses: {
-        "200": response("Recorder session updated", "RecorderSession"),
-        default: response("Error", "ApiError"),
-      },
+    operationId,
+    tags: ["Recorder"],
+    parameters: [actorHeader, organizationId, projectId, applicationId, sessionId],
+    ...(bodySchema ? { requestBody: requestBody(bodySchema) } : {}),
+    responses: {
+      "200": response("Recorder session updated", "RecorderSession"),
+      default: response("Error", "ApiError"),
     },
   } as const;
 }

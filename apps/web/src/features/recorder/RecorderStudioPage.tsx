@@ -4,6 +4,7 @@ import type {
   RecorderEvent,
   RecorderSession,
   RecorderSessionStatus,
+  RecorderWorkflowPreview,
 } from "@flits/contracts";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
@@ -34,6 +35,8 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
   const [error, setError] = useState("");
   const [workflowName, setWorkflowName] = useState("Recorded workflow");
   const [workflowSlug, setWorkflowSlug] = useState("recorded-workflow");
+  const [preview, setPreview] = useState<RecorderWorkflowPreview | null>(null);
+  const [assertionPicking, setAssertionPicking] = useState(false);
   const [streamState, setStreamState] = useState<"disconnected" | "connecting" | "connected">(
     "disconnected",
   );
@@ -128,6 +131,8 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
       setSession((current) => (current ? applyEvent(current, event) : current));
       const recordedStep = event.step;
       if (recordedStep) {
+        if (recordedStep.type.startsWith("assert")) setAssertionPicking(false);
+        setPreview(null);
         setSteps((current) =>
           current.some((step) => step.id === recordedStep.id)
             ? current
@@ -137,6 +142,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
       const revision = eventRevision(event);
       if (revision !== null) setStepRevision((current) => Math.max(current, revision));
       if (event.type === "draft.updated") {
+        setPreview(null);
         void api
           .listRecordedSteps(
             workspace.organizationId,
@@ -231,12 +237,60 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
     setSteps([]);
     setStepRevision(0);
     setDraftDirty(false);
+    setPreview(null);
+    setAssertionPicking(false);
     setError("");
   }
 
   function changeSteps(next: RecordedStep[]) {
     setSteps(next.map((step, index) => ({ ...step, sequence: index + 1 })));
     setDraftDirty(true);
+    setPreview(null);
+  }
+
+  async function setPicker(active: boolean) {
+    if (!session) return;
+    setBusy("assertion-picker");
+    setError("");
+    try {
+      await api.recorderAssertionPicker(
+        workspace.actorId,
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+        active,
+      );
+      setAssertionPicking(active);
+    } catch (cause) {
+      setError(messageFrom(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function previewWorkflow() {
+    if (!session) return;
+    const revision = draftDirty ? await saveDraft() : stepRevision;
+    if (revision === null) return;
+    setBusy("preview");
+    setError("");
+    try {
+      setPreview(
+        await api.previewRecorderWorkflow(
+          workspace.actorId,
+          workspace.organizationId,
+          workspace.projectId,
+          workspace.applicationId,
+          session.id,
+          revision,
+        ),
+      );
+    } catch (cause) {
+      setError(messageFrom(cause));
+    } finally {
+      setBusy("");
+    }
   }
 
   async function saveDraft(): Promise<number | null> {
@@ -303,7 +357,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">DRAFT AUTHORING · R3</span>
+            <span className="recorder-beta">VISUAL ASSERTIONS · R4</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -332,6 +386,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
       ) : session ? (
         <RecorderWorkbench
           busy={busy}
+          assertionPicking={assertionPicking}
           draftDirty={draftDirty}
           events={events}
           session={session}
@@ -341,7 +396,10 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
           streamState={streamState}
           workflowName={workflowName}
           workflowSlug={workflowSlug}
+          preview={preview}
           onCommit={commitWorkflow}
+          onPicker={setPicker}
+          onPreview={previewWorkflow}
           onCommand={command}
           onDraftSave={saveDraft}
           onNavigate={navigate}
@@ -496,6 +554,7 @@ function LaunchRecorder(props: {
 }
 
 function RecorderWorkbench(props: {
+  assertionPicking: boolean;
   busy: string;
   draftDirty: boolean;
   events: RecorderEvent[];
@@ -506,7 +565,10 @@ function RecorderWorkbench(props: {
   streamState: string;
   workflowName: string;
   workflowSlug: string;
+  preview: RecorderWorkflowPreview | null;
   onCommit: () => void;
+  onPicker: (active: boolean) => void;
+  onPreview: () => void;
   onCommand: (name: "pause" | "resume" | "stop") => void;
   onDraftSave: () => void;
   onNavigate: (event: FormEvent) => void;
@@ -568,7 +630,7 @@ function RecorderWorkbench(props: {
       type: "assertText",
       description: `Assert text on ${selectedStep.description.replace(/^(Click|Fill) /, "")}`,
       value: null,
-      assertion: { expected, match: "contains" },
+      assertion: { kind: "text", expected, match: "contains" },
       recordedAt: new Date().toISOString(),
     };
     const index = props.steps.findIndex((step) => step.id === selectedStep.id);
@@ -605,6 +667,17 @@ function RecorderWorkbench(props: {
           </button>
         </form>
         <div className="recorder-controls">
+          {props.session.status === "recording" && (
+            <button
+              className={`recorder-control${props.assertionPicking ? " recorder-control--commit" : ""}`}
+              disabled={Boolean(props.busy)}
+              onClick={() => props.onPicker(!props.assertionPicking)}
+              type="button"
+            >
+              <Icon name="record" size={14} />
+              {props.assertionPicking ? "Cancel picker" : "Pick assertion"}
+            </button>
+          )}
           <button
             className="recorder-control"
             disabled={!editable || !props.draftDirty || Boolean(props.busy)}
@@ -632,6 +705,16 @@ function RecorderWorkbench(props: {
               <Icon name="record" size={15} /> Resume
             </button>
           ) : null}
+          {editable && (
+            <button
+              className="recorder-control"
+              disabled={Boolean(props.busy) || props.steps.length === 0}
+              onClick={props.onPreview}
+              type="button"
+            >
+              <Icon name="browser" size={14} /> Preview
+            </button>
+          )}
           {editable && (
             <button
               className="recorder-control recorder-control--commit"
@@ -812,40 +895,100 @@ function RecorderWorkbench(props: {
                   />
                 </label>
               )}
-              {selectedStep.type === "assertText" && selectedStep.assertion && (
+              {selectedStep.type.startsWith("assert") && selectedStep.assertion && (
                 <>
                   <label className="field">
-                    <span className="field__label">Expected text</span>
-                    <textarea
-                      disabled={!editable}
-                      value={selectedStep.assertion.expected}
-                      onChange={(event) =>
-                        replaceSelected({
-                          ...selectedStep,
-                          assertion: { ...selectedStep.assertion!, expected: event.target.value },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span className="field__label">Match mode</span>
+                    <span className="field__label">Assertion type</span>
                     <select
                       disabled={!editable}
-                      value={selectedStep.assertion.match}
-                      onChange={(event) =>
+                      value={selectedStep.assertion.kind}
+                      onChange={(event) => {
+                        const kind = event.target.value as "text" | "visible" | "value";
                         replaceSelected({
                           ...selectedStep,
-                          assertion: {
-                            ...selectedStep.assertion!,
-                            match: event.target.value as "contains" | "equals",
-                          },
-                        })
-                      }
+                          type:
+                            kind === "visible"
+                              ? "assertVisible"
+                              : kind === "value"
+                                ? "assertValue"
+                                : "assertText",
+                          assertion:
+                            kind === "visible"
+                              ? { kind, state: "visible" }
+                              : {
+                                  kind,
+                                  expected:
+                                    selectedStep.target?.fingerprint.text ?? "Expected value",
+                                  match: "contains",
+                                },
+                        });
+                      }}
                     >
-                      <option value="contains">Contains</option>
-                      <option value="equals">Equals</option>
+                      <option value="text">Text content</option>
+                      <option value="visible">Visibility</option>
+                      <option value="value">Input value</option>
                     </select>
                   </label>
+                  {selectedStep.assertion.kind === "visible" ? (
+                    <label className="field">
+                      <span className="field__label">Expected state</span>
+                      <select
+                        disabled={!editable}
+                        value={selectedStep.assertion.state}
+                        onChange={(event) =>
+                          replaceSelected({
+                            ...selectedStep,
+                            assertion: {
+                              kind: "visible",
+                              state: event.target.value as "visible" | "hidden",
+                            },
+                          })
+                        }
+                      >
+                        <option value="visible">Visible</option>
+                        <option value="hidden">Hidden</option>
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="field">
+                      <span className="field__label">Expected value</span>
+                      <textarea
+                        disabled={!editable}
+                        value={selectedStep.assertion.expected}
+                        onChange={(event) => {
+                          const assertion = selectedStep.assertion;
+                          if (!assertion || assertion.kind === "visible") return;
+                          replaceSelected({
+                            ...selectedStep,
+                            assertion: { ...assertion, expected: event.target.value },
+                          });
+                        }}
+                      />
+                    </label>
+                  )}
+                  {selectedStep.assertion.kind !== "visible" && (
+                    <label className="field">
+                      <span className="field__label">Match mode</span>
+                      <select
+                        disabled={!editable}
+                        value={selectedStep.assertion.match}
+                        onChange={(event) => {
+                          const assertion = selectedStep.assertion;
+                          if (!assertion || assertion.kind === "visible") return;
+                          replaceSelected({
+                            ...selectedStep,
+                            assertion: {
+                              ...assertion,
+                              match: event.target.value as "contains" | "equals",
+                            },
+                          });
+                        }}
+                      >
+                        <option value="contains">Contains</option>
+                        <option value="equals">Equals</option>
+                      </select>
+                    </label>
+                  )}
                 </>
               )}
               <div className="recorder-step-actions">
@@ -914,6 +1057,29 @@ function RecorderWorkbench(props: {
                 onChange={(event) => props.onWorkflowSlugChange(event.target.value)}
               />
             </label>
+            <button
+              disabled={!editable || Boolean(props.busy)}
+              onClick={props.onPreview}
+              type="button"
+            >
+              <Icon name="browser" size={14} /> Compile preview
+            </button>
+            {props.preview && (
+              <div className="recorder-preview">
+                <strong>Runnable workflow</strong>
+                <span>{props.preview.summary.stepCount} steps</span>
+                <span>{props.preview.summary.assertionCount} assertions</span>
+                <span>{props.preview.summary.pageCount} pages</span>
+                <span>{props.preview.summary.frameCount} frames</span>
+                <ol>
+                  {props.preview.definition.steps.map((step) => (
+                    <li key={step.id}>
+                      <code>{step.type}</code> {step.id}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <button
               disabled={!editable || Boolean(props.busy)}
               onClick={props.onCommit}

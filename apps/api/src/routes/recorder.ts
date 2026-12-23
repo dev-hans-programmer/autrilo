@@ -3,6 +3,7 @@ import {
   createRecorderSessionRequestSchema,
   identifierSchema,
   navigateRecorderSessionRequestSchema,
+  previewRecorderWorkflowRequestSchema,
   updateRecordedStepsRequestSchema,
 } from "@flits/contracts";
 import { DomainError, type ControlPlaneService } from "@flits/domain";
@@ -124,6 +125,67 @@ export function createRecorderRouter(
       response.status(201).json(workflow);
     } catch (error) {
       if (commitReserved) sessions.releaseCommit(scope, sessionId, input.expectedRevision);
+      throw mapRecorderError(error);
+    }
+  });
+
+  router.post(`${collectionPath}/:sessionId/preview`, async (request, response) => {
+    mutationContext(request);
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    const input = previewRecorderWorkflowRequestSchema.parse(request.body);
+    try {
+      const definition = await observed("recorder.workflow.preview", scope, async () =>
+        sessions.compile(scope, sessionId, input.expectedRevision),
+      );
+      if (!definition) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      const pages = new Set(definition.steps.map((step) => step.context?.pageId ?? "page-1"));
+      const frames = new Set(
+        definition.steps
+          .map((step) => step.context?.frame)
+          .filter(Boolean)
+          .map((frame) => `${frame?.name}\u0000${frame?.url}`),
+      );
+      response.status(200).json({
+        definition,
+        summary: {
+          stepCount: definition.steps.length,
+          assertionCount: definition.steps.filter((step) => step.type.startsWith("assert")).length,
+          pageCount: pages.size,
+          frameCount: frames.size,
+        },
+      });
+    } catch (error) {
+      throw mapRecorderError(error);
+    }
+  });
+
+  router.post(`${collectionPath}/:sessionId/assertion-picker`, async (request, response) => {
+    mutationContext(request);
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    try {
+      const session = await observed("recorder.assertion_picker.start", scope, () =>
+        sessions.startAssertionPicker(scope, sessionId),
+      );
+      if (!session) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      response.status(200).json(session);
+    } catch (error) {
+      throw mapRecorderError(error);
+    }
+  });
+
+  router.delete(`${collectionPath}/:sessionId/assertion-picker`, async (request, response) => {
+    mutationContext(request);
+    const scope = scopeFrom(request);
+    const sessionId = identifierSchema.parse(request.params.sessionId);
+    try {
+      const session = await observed("recorder.assertion_picker.cancel", scope, () =>
+        sessions.cancelAssertionPicker(scope, sessionId),
+      );
+      if (!session) throw new DomainError("RESOURCE_NOT_FOUND", "Recorder session not found");
+      response.status(200).json(session);
+    } catch (error) {
       throw mapRecorderError(error);
     }
   });

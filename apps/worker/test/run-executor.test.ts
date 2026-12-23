@@ -24,6 +24,7 @@ class FakeBrowserFactory implements BrowserSessionFactory {
 }
 
 class FakeBrowserSession implements BrowserSession {
+  async useContext() {}
   async goto() {}
   async click() {}
   async fill() {}
@@ -31,6 +32,9 @@ class FakeBrowserSession implements BrowserSession {
   async waitFor() {}
   async textContent(locator: Locator) {
     return locator.by === "text" ? locator.value : "result";
+  }
+  async inputValue() {
+    return "value";
   }
   async screenshot() {
     return new Uint8Array([1, 2, 3]);

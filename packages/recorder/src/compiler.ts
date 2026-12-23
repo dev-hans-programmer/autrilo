@@ -16,21 +16,21 @@ export class RecorderCompilationError extends Error {
 export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition {
   const issues: RecorderCompilationIssue[] = [];
   const workflowSteps: WorkflowStep[] = [];
-  const primaryPageId = steps[0]?.frame.pageId;
 
   for (const [index, step] of steps.entries()) {
-    if (!step.frame.isMainFrame) {
-      issues.push(issue(step, "Iframe steps require frame-aware workflow execution"));
-      continue;
-    }
-    if (primaryPageId && step.frame.pageId !== primaryPageId) {
-      issues.push(issue(step, "Multi-tab steps require page-aware workflow execution"));
-      continue;
-    }
-
     const id = workflowStepId(step.type, index);
+    const context = {
+      pageId: step.frame.pageId,
+      ...(step.frame.isMainFrame ? {} : { frame: { name: step.frame.name, url: step.frame.url } }),
+    };
     if (step.type === "goto") {
-      workflowSteps.push({ id, type: "goto", url: step.url, waitUntil: "domcontentloaded" });
+      workflowSteps.push({
+        id,
+        type: "goto",
+        url: step.url,
+        waitUntil: "domcontentloaded",
+        context,
+      });
       continue;
     }
     if (!step.target) {
@@ -39,28 +39,43 @@ export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition 
     }
     const locator = step.target.primary;
     if (step.type === "click") {
-      workflowSteps.push({ id, type: "click", locator });
+      workflowSteps.push({ id, type: "click", locator, context });
       continue;
     }
-    if (step.type === "assertText") {
+    if (step.type.startsWith("assert")) {
       if (!step.assertion) {
-        issues.push(issue(step, "The assertion has no expected text"));
+        issues.push(issue(step, "The assertion has no expectation"));
         continue;
       }
-      workflowSteps.push({
-        id,
-        type: "assertText",
-        locator,
-        expected: step.assertion.expected,
-        match: step.assertion.match,
-      });
+      if (step.assertion.kind === "visible") {
+        workflowSteps.push({
+          id,
+          type: "assertVisible",
+          locator,
+          state: step.assertion.state,
+          context,
+        });
+      } else {
+        workflowSteps.push({
+          id,
+          type: step.assertion.kind === "value" ? "assertValue" : "assertText",
+          locator,
+          expected: step.assertion.expected,
+          match: step.assertion.match,
+          context,
+        });
+      }
       continue;
     }
     if (!step.value) {
       issues.push(issue(step, "Fill and selection steps require a non-empty value"));
       continue;
     }
-    workflowSteps.push({ id, type: step.type, locator, value: step.value });
+    if (step.type !== "fill" && step.type !== "selectOption") {
+      issues.push(issue(step, `Unsupported recorded step type: ${step.type}`));
+      continue;
+    }
+    workflowSteps.push({ id, type: step.type, locator, value: step.value, context });
   }
 
   if (issues.length > 0) throw new RecorderCompilationError(issues);

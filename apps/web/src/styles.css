@@ -3034,6 +3034,35 @@ td code {
   font-size: 8px;
   font-weight: 800;
 }
+.recorder-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #dfe3e9;
+  border-radius: 6px;
+  background: #f8f9fb;
+  font-size: 7px;
+  color: #667085;
+}
+.recorder-preview strong,
+.recorder-preview ol {
+  grid-column: 1 / -1;
+}
+.recorder-preview strong {
+  color: #252a34;
+  font-size: 8px;
+}
+.recorder-preview ol {
+  max-height: 120px;
+  margin: 3px 0 0;
+  padding-left: 16px;
+  overflow: auto;
+}
+.recorder-preview li {
+  margin: 4px 0;
+}
 .stream-state {
   display: flex;
   gap: 5px;

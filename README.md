@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 10 adds R3 recorder draft authoring. Captured steps can be reordered, deleted, described, assigned a different ranked locator, and extended with text assertions. Recorder drafts use optimistic revisions and compile through the backend into the existing workflow language before an explicit, idempotent workflow-draft commit.
+Phase 11 adds R4 visual assertions and context-aware replay. The recorder can pick an element directly in the controlled page, author text, visibility, or value assertions, preview the compiled workflow, and preserve popup and iframe context through execution.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R3 authoring architecture note](docs/architecture/phase-10-recorder-authoring.md), [the R2 capture engine](docs/architecture/phase-9-recorder-capture.md), and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R4 assertion architecture note](docs/architecture/phase-11-recorder-assertions.md), [the R3 authoring boundary](docs/architecture/phase-10-recorder-authoring.md), and [architecture decisions](docs/adr/).
