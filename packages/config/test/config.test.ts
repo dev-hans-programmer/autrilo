@@ -11,6 +11,8 @@ describe("loadApiConfig", () => {
     expect(config.telemetryDisabled).toBe(false);
     expect(config.artifactStore).toBe("object");
     expect(config.recorderBrowserHeadless).toBe(true);
+    expect(config.apiRateLimitPerMinute).toBe(3_000);
+    expect(config.authRateLimitPer15Minutes).toBe(50);
   });
 
   it("rejects invalid ports", () => {

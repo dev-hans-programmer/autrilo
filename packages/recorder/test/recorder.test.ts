@@ -496,7 +496,7 @@ describe("recording compiler boundaries", () => {
     ).toThrowError(RecorderCompilationError);
   });
 
-  it("compiles frame and page context while reporting incomplete values", () => {
+  it("compiles empty fills and frame context while rejecting empty selections", () => {
     const base = recordedStep();
     const steps: RecordedStep[] = [
       base,
@@ -520,6 +520,14 @@ describe("recording compiler boundaries", () => {
         sequence: 4,
         frame: { ...base.frame, pageId: "page-2" },
       },
+      {
+        ...base,
+        id: "a953941c-d947-463c-846b-28f81fd1a990",
+        sequence: 5,
+        type: "selectOption",
+        value: "",
+        target: createRecordedTarget(element(), false),
+      },
     ];
 
     expect(() => compileRecordedSteps(steps)).toThrowError(RecorderCompilationError);
@@ -527,15 +535,16 @@ describe("recording compiler boundaries", () => {
       compileRecordedSteps(steps);
     } catch (error) {
       expect((error as RecorderCompilationError).issues.map((item) => item.message)).toEqual([
-        "Fill and selection steps require a non-empty value",
+        "Selection steps require a non-empty value",
       ]);
     }
-    const compiled = compileRecordedSteps(steps.filter((step) => step.sequence !== 2));
-    expect(compiled.steps[1]?.context).toEqual({
+    const compiled = compileRecordedSteps(steps.filter((step) => step.sequence !== 5));
+    expect(compiled.steps[1]).toMatchObject({ type: "fill", value: "" });
+    expect(compiled.steps[2]?.context).toEqual({
       pageId: "page-1",
       frame: { name: "", url: "https://example.com" },
     });
-    expect(compiled.steps[2]?.context).toEqual({ pageId: "page-2" });
+    expect(compiled.steps[3]?.context).toEqual({ pageId: "page-2" });
   });
 });
 

@@ -41,6 +41,8 @@ export interface AppOptions {
   recorder?: RecorderSessionManager;
   security?: SecurityService;
   rateLimiter?: DistributedRateLimiter;
+  apiRateLimitPerMinute?: number;
+  authRateLimitPer15Minutes?: number;
   secureCookies?: boolean;
 }
 
@@ -129,23 +131,25 @@ export function createApp(options: AppOptions = {}): Express {
       "/api/v1",
       options.rateLimiter.middleware({
         prefix: "ip",
-        limit: 300,
+        limit: options.apiRateLimitPerMinute ?? 3_000,
         windowSeconds: 60,
         key: (request) => request.ip ?? "unknown",
+        message: "API request rate exceeded. Please retry shortly.",
       }),
     );
   }
 
   if (options.security) {
     if (options.rateLimiter) {
-      app.use(
-        "/api/v1/auth",
+      app.post(
+        ["/api/v1/auth/login", "/api/v1/auth/register"],
         options.rateLimiter.middleware({
           prefix: "authentication",
-          limit: 10,
+          limit: options.authRateLimitPer15Minutes ?? 50,
           windowSeconds: 15 * 60,
           key: (request) => request.ip ?? "unknown",
           failClosed: true,
+          message: "Too many sign-in or registration attempts. Please retry later.",
         }),
       );
     }
@@ -161,7 +165,7 @@ export function createApp(options: AppOptions = {}): Express {
             return organizationId
               ? ((await options.security!.getOrganizationQuota(organizationId))
                   ?.requestsPerMinute ?? 1_200)
-              : 300;
+              : (options.apiRateLimitPerMinute ?? 3_000);
           },
           windowSeconds: 60,
           key: (request) =>

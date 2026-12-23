@@ -116,6 +116,8 @@ export async function startApi(config: ApiConfig) {
     recorder,
     security,
     rateLimiter,
+    apiRateLimitPerMinute: config.apiRateLimitPerMinute,
+    authRateLimitPer15Minutes: config.authRateLimitPer15Minutes,
     secureCookies: config.secureCookies,
   });
 
@@ -158,6 +160,10 @@ export async function startApi(config: ApiConfig) {
     async close() {
       clearInterval(dispatchTimer);
       clearInterval(retentionTimer);
+      // Upgraded WebSocket connections are not closed by server.close(). End
+      // them first so graceful shutdown and development hot reload cannot hang.
+      for (const socket of recorderSockets.clients) socket.terminate();
+      await new Promise<void>((resolve) => recorderSockets.close(() => resolve()));
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) reject(error);
@@ -166,8 +172,6 @@ export async function startApi(config: ApiConfig) {
       });
       await runOutbox.close();
       await rateLimiter.close();
-      for (const socket of recorderSockets.clients) socket.terminate();
-      await new Promise<void>((resolve) => recorderSockets.close(() => resolve()));
       await recorder.close();
       await controlPlane.close();
     },

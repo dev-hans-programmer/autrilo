@@ -37,6 +37,22 @@ describe("workflow definition", () => {
     expect(validateWorkflowDefinition(definition)).toEqual([]);
   });
 
+  it("accepts an empty fill value as an explicit input clear", () => {
+    const definition = workflowDefinitionSchema.parse({
+      schemaVersion: 1,
+      steps: [
+        {
+          id: "clear-search",
+          type: "fill",
+          locator: { by: "placeholder", value: "Search" },
+          value: "",
+        },
+      ],
+    });
+
+    expect(definition.steps[0]).toMatchObject({ type: "fill", value: "" });
+  });
+
   it("reports semantic problems with stable paths", () => {
     const definition = workflowDefinitionSchema.parse({
       schemaVersion: 1,

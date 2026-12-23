@@ -60,7 +60,7 @@ import type {
 } from "@autrilo/security";
 import { SecurityError } from "@autrilo/security";
 import { persistedRecorderStateSchema, type PersistedRecorderState } from "@autrilo/contracts";
-import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -597,6 +597,45 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository, S
     auditEvent: SecurityAuditEvent,
   ): Promise<void> {
     await this.database.transaction(async (transaction) => {
+      const memberships = await transaction
+        .select({ userId: organizationMemberships.userId, role: organizationMemberships.role })
+        .from(organizationMemberships)
+        .where(eq(organizationMemberships.organizationId, organizationId))
+        .for("update");
+      const target = memberships.find((membership) => membership.userId === userId);
+      if (!target) throw new SecurityError("NOT_FOUND", "Organization member not found");
+      if (
+        target.role === "owner" &&
+        memberships.filter((membership) => membership.role === "owner").length <= 1
+      ) {
+        throw new SecurityError("CONFLICT", "An organization must keep an owner");
+      }
+      const targetUser = await transaction
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (targetUser[0]) {
+        await transaction
+          .update(organizationInvitations)
+          .set({ revokedAt: new Date(auditEvent.createdAt) })
+          .where(
+            and(
+              eq(organizationInvitations.organizationId, organizationId),
+              eq(organizationInvitations.email, targetUser[0].email),
+              isNull(organizationInvitations.acceptedAt),
+              isNull(organizationInvitations.revokedAt),
+            ),
+          );
+      }
+      await transaction
+        .delete(projectMemberships)
+        .where(
+          and(
+            eq(projectMemberships.organizationId, organizationId),
+            eq(projectMemberships.userId, userId),
+          ),
+        );
       await transaction
         .delete(organizationMemberships)
         .where(

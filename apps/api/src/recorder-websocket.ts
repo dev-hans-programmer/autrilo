@@ -57,7 +57,18 @@ export function attachRecorderWebSocketServer(
               projectId,
               kind === "live" ? "automation:edit" : "project:view",
             );
-          } catch {
+          } catch (error) {
+            logger.warn(
+              {
+                error,
+                event: "recorder.websocket.rejected",
+                kind,
+                origin: request.headers.origin,
+                host: request.headers.host,
+                session_id: sessionId,
+              },
+              "Recorder websocket authorization rejected",
+            );
             socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
             socket.destroy();
             return;

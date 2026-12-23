@@ -241,6 +241,34 @@
   background: none;
   cursor: pointer;
 }
+.security-table__row--member {
+  grid-template-columns: minmax(190px, 1fr) 112px 150px 74px;
+}
+.member-actions {
+  align-items: flex-end;
+}
+.member-actions button {
+  border: 0;
+  color: #a13b49;
+  background: transparent;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+.member-actions span {
+  color: #8a93a2;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.member-removal-confirmation p {
+  margin: 0;
+  color: #5f697a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.member-removal-confirmation p strong {
+  color: #252d3c;
+}
 .security-subheading {
   margin-top: 30px !important;
 }
@@ -286,18 +314,6 @@
   background: transparent;
   cursor: pointer;
   font-weight: 700;
-}
-.scope-add {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid #dfe3eb;
-  border-radius: 7px;
-  color: #5550d8;
-  background: #fff;
-  cursor: pointer;
 }
 .security-table__row--audit {
   grid-template-columns: 170px minmax(220px, 1fr) 90px 90px;
@@ -371,6 +387,7 @@ code {
 }
 .product-sidebar {
   position: sticky;
+  z-index: 40;
   top: 0;
   display: flex;
   height: 100vh;
@@ -414,6 +431,9 @@ code {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.workspace-menu {
+  position: relative;
+}
 .workspace-switcher {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 14px;
@@ -425,13 +445,18 @@ code {
   border-radius: 8px;
   color: inherit;
   background: #172236;
+  cursor: pointer;
   text-align: left;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
-.workspace-switcher:hover {
+.workspace-switcher:hover,
+.workspace-switcher.is-open {
   border-color: #3c4a63;
   background: #1b2940;
 }
-.workspace-switcher > span {
+.workspace-switcher__mark {
   display: grid;
   width: 30px;
   height: 30px;
@@ -442,12 +467,12 @@ code {
   font-size: 12px;
   font-weight: 800;
 }
-.workspace-switcher div,
+.workspace-switcher__copy,
 .selected-app div {
   min-width: 0;
   display: grid;
 }
-.workspace-switcher strong,
+.workspace-switcher__copy strong,
 .selected-app strong {
   overflow: hidden;
   color: #f6f8fb;
@@ -455,7 +480,7 @@ code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-switcher small,
+.workspace-switcher__copy small,
 .selected-app small {
   overflow: hidden;
   margin-top: 2px;
@@ -463,6 +488,145 @@ code {
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.workspace-switcher__chevron {
+  display: grid;
+  place-items: center;
+  color: #aab4c7;
+  transition: transform 140ms ease;
+}
+.workspace-switcher.is-open .workspace-switcher__chevron {
+  transform: rotate(90deg);
+}
+.workspace-popover {
+  position: absolute;
+  z-index: 90;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+  min-width: 214px;
+  overflow: hidden;
+  border: 1px solid #344258;
+  border-radius: 11px;
+  background: #172236;
+  box-shadow: 0 18px 45px rgb(2 8 23 / 42%);
+}
+.workspace-popover__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px 7px;
+  color: #7f8da4;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.workspace-popover__header small {
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 5px;
+  color: #b9c3d3;
+  background: #223047;
+  font-size: 9px;
+  letter-spacing: normal;
+}
+.workspace-popover__list {
+  display: grid;
+  max-height: 230px;
+  gap: 2px;
+  overflow-y: auto;
+  padding: 3px 6px 7px;
+}
+.workspace-popover__organization {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 16px;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  border-radius: 7px;
+  color: #d5dce8;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.workspace-popover__organization:hover,
+.workspace-popover__organization.is-selected {
+  background: #202e45;
+}
+.workspace-popover__organization > .icon {
+  color: #8d89ff;
+}
+.workspace-popover__mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 7px;
+  color: #d6d4ff;
+  background: #35365c;
+  font-size: 11px;
+  font-weight: 800;
+}
+.workspace-popover__name {
+  min-width: 0;
+  display: grid;
+}
+.workspace-popover__name strong,
+.workspace-popover__name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-popover__name strong {
+  color: #f4f6fa;
+  font-size: 11px;
+}
+.workspace-popover__name small {
+  margin-top: 2px;
+  color: #7f8da4;
+  font-size: 9px;
+}
+.workspace-popover__create {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid #2c394e;
+  color: #d9ddff;
+  background: #141f32;
+  cursor: pointer;
+  text-align: left;
+}
+.workspace-popover__create:hover {
+  background: #1b2940;
+}
+.workspace-popover__create > span:first-child {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px dashed #59647d;
+  border-radius: 7px;
+  color: #aaa7ff;
+}
+.workspace-popover__create > span:last-child {
+  display: grid;
+}
+.workspace-popover__create strong {
+  font-size: 10px;
+}
+.workspace-popover__create small {
+  margin-top: 2px;
+  color: #7f8da4;
+  font-size: 9px;
 }
 .product-nav {
   display: grid;
@@ -657,13 +821,101 @@ code {
   display: grid;
   width: 31px;
   height: 31px;
-  margin-left: 3px;
   place-items: center;
+  border: 1px solid #d9dde5;
   border-radius: 50%;
   color: #273143;
   background: #e8eaf0;
+  cursor: pointer;
   font-size: 10px;
   font-weight: 800;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.avatar:hover,
+.avatar.is-open {
+  border-color: #aaa7e5;
+  box-shadow: 0 0 0 3px rgb(85 80 216 / 10%);
+}
+.account-menu {
+  position: relative;
+  margin-left: 3px;
+}
+.account-popover {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 270px;
+  overflow: hidden;
+  border: 1px solid #dfe3ea;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 18px 45px rgb(31 39 55 / 16%);
+}
+.account-popover__identity {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  padding: 15px;
+  border-bottom: 1px solid #edf0f4;
+}
+.account-popover__identity div {
+  min-width: 0;
+}
+.account-popover__identity strong,
+.account-popover__identity small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-popover__identity strong {
+  color: #252d3c;
+  font-size: 12px;
+}
+.account-popover__identity small {
+  margin-top: 3px;
+  color: #7c8595;
+  font-size: 10px;
+}
+.account-popover__avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  color: #4c48be;
+  background: #efefff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.account-popover__actions {
+  padding: 6px;
+}
+.account-popover__actions button {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  color: #3f4859;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+  text-align: left;
+}
+.account-popover__actions button:hover {
+  background: #f5f6f9;
+}
+.account-popover__actions .account-popover__signout {
+  color: #a13b49;
 }
 .global-alert {
   display: grid;
@@ -4013,8 +4265,8 @@ td code {
     padding-inline: 0;
   }
   .product-brand div,
-  .workspace-switcher div,
-  .workspace-switcher > .icon,
+  .workspace-switcher__copy,
+  .workspace-switcher__chevron,
   .product-nav__label,
   .product-nav__item:not(.is-active)::after,
   .product-nav__item em,
@@ -4029,6 +4281,10 @@ td code {
     padding: 7px;
     border: 0;
     background: transparent;
+  }
+  .workspace-popover {
+    left: 0;
+    width: 240px;
   }
   .product-nav__item {
     justify-content: center;
@@ -4130,7 +4386,7 @@ td code {
   .product-nav__item {
     width: 38px;
   }
-  .workspace-switcher,
+  .workspace-menu,
   .sidebar-section,
   .sidebar-status {
     display: none;
@@ -4141,7 +4397,7 @@ td code {
   .scope-crumbs select {
     max-width: 95px;
   }
-  .topbar-actions .avatar {
+  .topbar-actions .account-menu {
     display: none;
   }
   .page-header {

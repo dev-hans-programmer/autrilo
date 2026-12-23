@@ -37,6 +37,8 @@ const apiEnvironmentSchema = commonEnvironmentSchema.extend({
     .int()
     .min(300_000)
     .default(7 * 24 * 60 * 60_000),
+  API_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(100).max(1_000_000).default(3_000),
+  AUTH_RATE_LIMIT_PER_15_MINUTES: z.coerce.number().int().min(5).max(10_000).default(50),
   ARTIFACT_SIGNING_KEY: z.string().min(32).default("autrilo-development-artifact-signing-key"),
   SECURE_COOKIES: booleanFromEnvironment,
   RUN_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(250).default(1_000),
@@ -103,6 +105,8 @@ export function loadApiConfig(environment: NodeJS.ProcessEnv = process.env) {
     host: parsed.API_HOST,
     port: parsed.API_PORT,
     sessionTtlMs: parsed.SESSION_TTL_MS,
+    apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
+    authRateLimitPer15Minutes: parsed.AUTH_RATE_LIMIT_PER_15_MINUTES,
     artifactSigningKey: parsed.ARTIFACT_SIGNING_KEY,
     secureCookies: parsed.NODE_ENV === "production" || parsed.SECURE_COOKIES,
     runDispatchIntervalMs: parsed.RUN_DISPATCH_INTERVAL_MS,

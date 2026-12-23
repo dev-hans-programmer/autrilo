@@ -461,6 +461,35 @@ export class SecurityService {
     return member;
   }
 
+  async removeOrganizationMember(
+    principal: Principal,
+    organizationId: string,
+    userId: string,
+    metadata: RequestMetadata,
+  ): Promise<void> {
+    if (userId === principal.user.id) {
+      throw new SecurityError("CONFLICT", "You cannot remove your own membership here");
+    }
+    const current = await this.repository.getOrganizationMembership(organizationId, userId);
+    if (!current) throw new SecurityError("NOT_FOUND", "Organization member not found");
+    if (current.role === "owner") {
+      const owners = await this.repository.countOrganizationOwners(organizationId);
+      if (owners <= 1) throw new SecurityError("CONFLICT", "An organization must keep an owner");
+    }
+    await this.repository.removeOrganizationMembership(
+      organizationId,
+      userId,
+      audit(metadata, {
+        organizationId,
+        actorId: principal.user.id,
+        action: "membership.organization.removed",
+        resourceType: "user",
+        resourceId: userId,
+        data: { previousRole: current.role },
+      }),
+    );
+  }
+
   async setProjectRole(
     principal: Principal,
     organizationId: string,

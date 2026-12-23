@@ -124,4 +124,59 @@ describe("tenant authorization", () => {
     expect(created.invitation.email).toBe("invitee@example.com");
     expect(created.invitation.projectRoles).toEqual([{ projectId: "project-a", role: "runner" }]);
   });
+
+  it("removes an organization member with an auditable revocation", async () => {
+    let removedUserId = "";
+    let auditAction = "";
+    const repository = {
+      getOrganizationMembership: async () => ({
+        organizationId: "org-a",
+        userId: "user-b",
+        role: "member" as const,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+      removeOrganizationMembership: async (
+        _organizationId: string,
+        userId: string,
+        event: { action: string },
+      ) => {
+        removedUserId = userId;
+        auditAction = event.action;
+      },
+    } as unknown as SecurityRepository;
+    const service = new SecurityService(
+      repository,
+      "test-vault-key-with-at-least-32-characters",
+      new ArtifactUrlSigner("test-artifact-key-with-at-least-32-characters"),
+    );
+    await service.removeOrganizationMember(principal, "org-a", "user-b", {
+      requestId: "request-a",
+    });
+    expect(removedUserId).toBe("user-b");
+    expect(auditAction).toBe("membership.organization.removed");
+  });
+
+  it("refuses to remove the final organization owner", async () => {
+    const repository = {
+      getOrganizationMembership: async () => ({
+        organizationId: "org-a",
+        userId: "user-b",
+        role: "owner" as const,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+      countOrganizationOwners: async () => 1,
+    } as unknown as SecurityRepository;
+    const service = new SecurityService(
+      repository,
+      "test-vault-key-with-at-least-32-characters",
+      new ArtifactUrlSigner("test-artifact-key-with-at-least-32-characters"),
+    );
+    await expect(
+      service.removeOrganizationMember(principal, "org-a", "user-b", {
+        requestId: "request-a",
+      }),
+    ).rejects.toMatchObject<Partial<SecurityError>>({ code: "CONFLICT" });
+  });
 });

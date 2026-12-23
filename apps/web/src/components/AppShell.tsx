@@ -2,7 +2,7 @@ import { Icon, type IconName } from "./Icon.js";
 import { useWorkspace } from "../state/WorkspaceContext.js";
 import { shortId } from "../lib/format.js";
 import { useAuth } from "../state/AuthContext.js";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Field, Modal } from "./Ui.js";
 import { slugify } from "../lib/format.js";
 
@@ -29,6 +29,42 @@ export function AppShell(props: {
   const [organizationOpen, setOrganizationOpen] = useState(false);
   const [organizationName, setOrganizationName] = useState("");
   const [organizationSlug, setOrganizationSlug] = useState("");
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const workspaceMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountOpen]);
+
+  useEffect(() => {
+    if (!workspaceMenuOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!workspaceMenuRef.current?.contains(event.target as Node)) setWorkspaceMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setWorkspaceMenuOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [workspaceMenuOpen]);
 
   async function createOrganization(event: FormEvent) {
     event.preventDefault();
@@ -46,25 +82,93 @@ export function AppShell(props: {
       <div className="product-shell">
         <aside className="product-sidebar">
           <div className="product-brand">
-            <span className="product-brand__mark">F</span>
+            <span className="product-brand__mark">A</span>
             <div>
               <strong>Autrilo</strong>
               <small>Automation Cloud</small>
             </div>
           </div>
 
-          <button
-            className="workspace-switcher"
-            onClick={() => props.onNavigate("overview")}
-            type="button"
-          >
-            <span>{workspace.selectedOrganization?.name.slice(0, 1).toUpperCase() ?? "W"}</span>
-            <div>
-              <strong>{workspace.selectedOrganization?.name ?? "Set up workspace"}</strong>
-              <small>{workspace.selectedProject?.name ?? "No project selected"}</small>
-            </div>
-            <Icon name="chevron" size={15} />
-          </button>
+          <div className="workspace-menu" ref={workspaceMenuRef}>
+            <button
+              aria-expanded={workspaceMenuOpen}
+              aria-haspopup="menu"
+              className={workspaceMenuOpen ? "workspace-switcher is-open" : "workspace-switcher"}
+              onClick={() => {
+                setAccountOpen(false);
+                setWorkspaceMenuOpen((open) => !open);
+              }}
+              type="button"
+            >
+              <span className="workspace-switcher__mark">
+                {workspace.selectedOrganization?.name.slice(0, 1).toUpperCase() ?? "W"}
+              </span>
+              <span className="workspace-switcher__copy">
+                <strong>{workspace.selectedOrganization?.name ?? "Set up workspace"}</strong>
+                <small>{workspace.selectedProject?.name ?? "No project selected"}</small>
+              </span>
+              <span className="workspace-switcher__chevron">
+                <Icon name="chevron" size={15} />
+              </span>
+            </button>
+
+            {workspaceMenuOpen && (
+              <div aria-label="Organizations" className="workspace-popover" role="menu">
+                <div className="workspace-popover__header">
+                  <span>Organizations</span>
+                  <small>{workspace.organizations.length}</small>
+                </div>
+                <div className="workspace-popover__list">
+                  {workspace.organizations.map((organization) => {
+                    const selected = organization.id === workspace.organizationId;
+                    return (
+                      <button
+                        aria-current={selected ? "true" : undefined}
+                        className={
+                          selected
+                            ? "workspace-popover__organization is-selected"
+                            : "workspace-popover__organization"
+                        }
+                        key={organization.id}
+                        onClick={() => {
+                          workspace.setOrganizationId(organization.id);
+                          setWorkspaceMenuOpen(false);
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <span className="workspace-popover__mark">
+                          {organization.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="workspace-popover__name">
+                          <strong>{organization.name}</strong>
+                          <small>{organization.slug}</small>
+                        </span>
+                        {selected && <Icon name="check" size={15} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  className="workspace-popover__create"
+                  onClick={() => {
+                    setWorkspaceMenuOpen(false);
+                    setOrganizationOpen(true);
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span>
+                    <Icon name="plus" size={15} />
+                  </span>
+                  <span>
+                    <strong>Create organization</strong>
+                    <small>Start a new workspace</small>
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <nav className="product-nav" aria-label="Product navigation">
             <span className="product-nav__label">Workspace</span>
@@ -128,15 +232,6 @@ export function AppShell(props: {
                   </option>
                 ))}
               </select>
-              <button
-                aria-label="Create organization"
-                className="scope-add"
-                onClick={() => setOrganizationOpen(true)}
-                title="Create organization"
-                type="button"
-              >
-                <Icon name="plus" size={14} />
-              </button>
               <Icon name="chevron" size={13} />
               <select
                 aria-label="Project"
@@ -177,14 +272,56 @@ export function AppShell(props: {
                 <Icon name="play" size={15} />
                 Run
               </button>
-              <button
-                className="avatar"
-                title={`Sign out ${auth.user?.email}`}
-                onClick={() => void auth.logout()}
-                type="button"
-              >
-                {auth.user?.name.slice(0, 2).toUpperCase() ?? "U"}
-              </button>
+              <div className="account-menu" ref={accountMenuRef}>
+                <button
+                  aria-expanded={accountOpen}
+                  aria-haspopup="menu"
+                  aria-label="Open account menu"
+                  className={accountOpen ? "avatar is-open" : "avatar"}
+                  onClick={() => {
+                    setWorkspaceMenuOpen(false);
+                    setAccountOpen((open) => !open);
+                  }}
+                  title={auth.user?.email}
+                  type="button"
+                >
+                  {auth.user?.name.slice(0, 2).toUpperCase() ?? "U"}
+                </button>
+                {accountOpen && (
+                  <div aria-label="Account menu" className="account-popover" role="menu">
+                    <div className="account-popover__identity">
+                      <span className="account-popover__avatar">
+                        {auth.user?.name.slice(0, 2).toUpperCase() ?? "U"}
+                      </span>
+                      <div>
+                        <strong>{auth.user?.name}</strong>
+                        <small>{auth.user?.email}</small>
+                      </div>
+                    </div>
+                    <div className="account-popover__actions">
+                      <button
+                        onClick={() => {
+                          setAccountOpen(false);
+                          props.onNavigate("security");
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <Icon name="settings" size={16} />
+                        Security and access
+                      </button>
+                      <button
+                        className="account-popover__signout"
+                        onClick={() => void auth.logout()}
+                        role="menuitem"
+                        type="button"
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </header>
 

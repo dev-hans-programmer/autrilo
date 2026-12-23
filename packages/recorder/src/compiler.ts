@@ -130,15 +130,19 @@ export function compileRecordedSteps(steps: RecordedStep[]): WorkflowDefinition 
       }
       continue;
     }
-    if (!step.value) {
-      issues.push(issue(step, "Fill and selection steps require a non-empty value"));
+    if (step.type === "fill") {
+      workflowSteps.push({ id, type: "fill", locator, value: step.value ?? "", context });
       continue;
     }
-    if (step.type !== "fill" && step.type !== "selectOption") {
-      issues.push(issue(step, `Unsupported recorded step type: ${step.type}`));
+    if (step.type === "selectOption") {
+      if (!step.value) {
+        issues.push(issue(step, "Selection steps require a non-empty value"));
+        continue;
+      }
+      workflowSteps.push({ id, type: "selectOption", locator, value: step.value, context });
       continue;
     }
-    workflowSteps.push({ id, type: step.type, locator, value: step.value, context });
+    issues.push(issue(step, `Unsupported recorded step type: ${step.type}`));
   }
 
   if (issues.length > 0) throw new RecorderCompilationError(issues);

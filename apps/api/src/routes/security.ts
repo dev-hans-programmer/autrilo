@@ -139,6 +139,15 @@ export function createSecurityRouter(security: SecurityService, secureCookies: b
     );
     response.status(204).end();
   });
+  router.delete("/organizations/:organizationId/members/:userId", async (request, response) => {
+    await security.removeOrganizationMember(
+      requirePrincipal(request),
+      identifierSchema.parse(request.params.organizationId),
+      identifierSchema.parse(request.params.userId),
+      requestMetadata(request),
+    );
+    response.status(204).end();
+  });
 
   router.put(
     "/organizations/:organizationId/projects/:projectId/members/:userId",

@@ -6,6 +6,7 @@ const stepIdSchema = z
   .max(80)
   .regex(/^[a-z][a-z0-9-]*$/, "Use lowercase letters, numbers and hyphens");
 const templateValueSchema = z.string().min(1).max(10_000);
+const fillValueSchema = z.string().max(10_000);
 const timeoutSchema = z.number().int().min(100).max(120_000).optional();
 
 export const executionContextSchema = z
@@ -63,7 +64,8 @@ const fillStepSchema = z
     id: stepIdSchema,
     type: z.literal("fill"),
     locator: locatorSchema,
-    value: templateValueSchema,
+    // An empty value is intentional: it represents clearing the target input.
+    value: fillValueSchema,
     timeoutMs: timeoutSchema,
     context: executionContextSchema.optional(),
   })

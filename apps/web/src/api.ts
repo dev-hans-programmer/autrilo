@@ -204,6 +204,10 @@ export const api = {
       method: "PUT",
       body: { role },
     }),
+  removeOrganizationMember: (organizationId: string, userId: string) =>
+    request<void>(`/organizations/${organizationId}/members/${userId}`, {
+      method: "DELETE",
+    }),
   setProjectRole: (
     organizationId: string,
     projectId: string,

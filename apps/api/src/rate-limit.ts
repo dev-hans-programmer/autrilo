@@ -14,6 +14,7 @@ export class DistributedRateLimiter {
     windowSeconds: number;
     key: (request: Parameters<RequestHandler>[0]) => string;
     failClosed?: boolean;
+    message?: string;
   }): RequestHandler {
     return async (request, response, next) => {
       try {
@@ -31,7 +32,7 @@ export class DistributedRateLimiter {
           response.status(429).json({
             error: {
               code: "RATE_LIMITED",
-              message: "Request quota exceeded",
+              message: options.message ?? "Request quota exceeded",
               requestId: String(request.id),
             },
           });
