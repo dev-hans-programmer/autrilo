@@ -2828,7 +2828,7 @@ td code {
 }
 .browser-stage-chrome {
   display: grid;
-  grid-template-columns: 7px 7px 7px minmax(0, 1fr);
+  grid-template-columns: 7px 7px 7px minmax(0, 1fr) auto;
   gap: 6px;
   height: 39px;
   align-items: center;
@@ -2872,6 +2872,116 @@ td code {
   background: rgb(255 255 255 / 92%);
   text-align: center;
   box-shadow: 0 10px 25px rgb(20 28 43 / 6%);
+}
+.browser-stage-body--live {
+  position: relative;
+  min-height: 520px;
+  padding: 14px;
+  overflow: auto;
+  background: #222936;
+}
+.live-view-state {
+  color: #8993a5;
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.live-view-state::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.live-view-state--connected {
+  color: #168761;
+}
+.live-view-state--connecting {
+  color: #b67516;
+}
+.live-browser-canvas {
+  position: relative;
+  max-width: 100%;
+  max-height: 680px;
+  overflow: hidden;
+  border: 1px solid #3a4353;
+  border-radius: 4px;
+  outline: none;
+  background: #fff;
+  box-shadow: 0 14px 35px rgb(0 0 0 / 24%);
+  user-select: none;
+}
+.live-browser-canvas.is-interactive {
+  cursor: default;
+}
+.live-browser-canvas.is-interactive:focus {
+  border-color: #797bf0;
+  box-shadow:
+    0 0 0 2px rgb(91 92 226 / 35%),
+    0 14px 35px rgb(0 0 0 / 24%);
+}
+.live-browser-canvas > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.live-browser-loading,
+.live-browser-finished {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 100%;
+  min-height: 340px;
+  color: #7f8ba0;
+  text-align: center;
+}
+.live-browser-loading strong {
+  margin-top: 12px;
+  color: #d8dce5;
+  font-size: 11px;
+}
+.live-browser-loading small {
+  margin-top: 5px;
+  font-size: 8px;
+}
+.live-browser-paused {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(18 24 35 / 52%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(1px);
+}
+.live-browser-finished h2 {
+  margin: 14px 0 5px;
+  color: #f4f6fa;
+  font-size: 16px;
+}
+.live-browser-finished p {
+  max-width: 420px;
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.live-browser-error {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  color: #ffced3;
+  background: #6a2932;
+  font-size: 8px;
 }
 .browser-link-graphic {
   display: flex;

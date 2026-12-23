@@ -18,7 +18,7 @@ packages/
   observability/       Logging, tracing and metrics
   persistence/         PostgreSQL schema, migrations and repositories
   queue/               BullMQ run dispatch adapter and worker contract
-  recorder/            Ephemeral Playwright recorder sessions and origin policy
+  recorder/            Durable embedded Playwright sessions, live view and origin policy
   workflow/            Generic versioned workflow language and validation
 infra/                 Local PostgreSQL, Redis, MinIO and OTLP collector
 docs/                  Architecture decisions and operating conventions
@@ -61,6 +61,6 @@ pnpm build
 
 ## Current scope
 
-Phase 12 adds R5 durable recorder recovery. Session metadata, revisioned steps, event history, origin policy, and frame context are persisted in PostgreSQL. Drafts survive API restarts, while interrupted live browsers are explicitly recovered as failed instead of appearing connected.
+Phase 13 starts R6 with an embedded browser surface. Headless Chromium streams CDP screencast frames into Recorder Studio, while validated and ordered pointer and keyboard input is relayed back to the isolated browser. The existing semantic capture pipeline turns those interactions into editable steps that can be saved as a workflow.
 
-Open `http://127.0.0.1:5173/#recorder` after `pnpm dev`. Set `RECORDER_BROWSER_HEADLESS=false` to use the visible local recorder window. See [the R5 persistence architecture note](docs/architecture/phase-12-recorder-persistence.md), [the R4 assertion boundary](docs/architecture/phase-11-recorder-assertions.md), and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173/#recorder` after `pnpm dev` to operate the browser directly inside the studio. See [the R6 embedded-browser architecture note](docs/architecture/phase-13-embedded-browser.md), [the R5 persistence boundary](docs/architecture/phase-12-recorder-persistence.md), and [architecture decisions](docs/adr/).

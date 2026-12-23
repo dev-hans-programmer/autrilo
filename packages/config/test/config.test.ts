@@ -10,6 +10,7 @@ describe("loadApiConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.telemetryDisabled).toBe(false);
     expect(config.artifactStore).toBe("object");
+    expect(config.recorderBrowserHeadless).toBe(true);
   });
 
   it("rejects invalid ports", () => {

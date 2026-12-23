@@ -1,4 +1,4 @@
-import type { RecorderViewport } from "@flits/contracts";
+import type { RecorderLiveInput, RecorderSession, RecorderViewport } from "@flits/contracts";
 
 export interface BrowserElementSnapshot {
   tag: string;
@@ -42,11 +42,22 @@ export interface BrowserActionSnapshot {
 
 export type BrowserNavigationSnapshot = BrowserFrameContext;
 
+export interface BrowserLiveFrame {
+  sequence: number;
+  mimeType: "image/jpeg";
+  data: string;
+  width: number;
+  height: number;
+  timestamp: number;
+}
+
 export interface RecorderBrowser {
   currentUrl(): string;
   navigate(url: string): Promise<void>;
   startAssertionPicker(): Promise<void>;
   cancelAssertionPicker(): Promise<void>;
+  subscribeLiveView(listener: (frame: BrowserLiveFrame) => void): Promise<() => Promise<void>>;
+  dispatchInput(input: RecorderLiveInput): Promise<void>;
   close(): Promise<void>;
   onNavigated(listener: (navigation: BrowserNavigationSnapshot) => void): void;
   onAction(listener: (action: BrowserActionSnapshot) => void): void;
@@ -54,6 +65,7 @@ export interface RecorderBrowser {
 }
 
 export interface RecorderBrowserFactory {
+  readonly mode: RecorderSession["browserMode"];
   open(options: { viewport: RecorderViewport; defaultTimeoutMs: number }): Promise<RecorderBrowser>;
   close(): Promise<void>;
 }

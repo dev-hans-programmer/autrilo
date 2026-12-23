@@ -18,6 +18,7 @@ import type {
   ProjectListResponse,
   RegisterApplicationRequest,
   RecorderEvent,
+  RecorderLiveServerMessage,
   RecordedStepListResponse,
   RecorderSession,
   RecorderSessionListResponse,
@@ -420,11 +421,29 @@ export const api = {
     const path = `${apiRoot}${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/events`;
     return `${protocol}//${window.location.host}${path}`;
   },
+  recorderLiveSocketUrl: (
+    organizationId: string,
+    projectId: string,
+    applicationId: string,
+    sessionId: string,
+  ) => {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const path = `${apiRoot}${recorderPath(organizationId, projectId, applicationId)}/${sessionId}/live`;
+    return `${protocol}//${window.location.host}${path}`;
+  },
 };
 
 export function parseRecorderEvent(value: string): RecorderEvent | null {
   try {
     return JSON.parse(value) as RecorderEvent;
+  } catch {
+    return null;
+  }
+}
+
+export function parseRecorderLiveMessage(value: string): RecorderLiveServerMessage | null {
+  try {
+    return JSON.parse(value) as RecorderLiveServerMessage;
   } catch {
     return null;
   }

@@ -2,13 +2,23 @@ import type {
   Locator,
   RecordedStep,
   RecorderEvent,
+  RecorderLiveInput,
   RecorderSession,
   RecorderSessionStatus,
   RecorderWorkflowPreview,
 } from "@flits/contracts";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 
-import { api, ApiClientError, parseRecorderEvent } from "../../api.js";
+import { api, ApiClientError, parseRecorderEvent, parseRecorderLiveMessage } from "../../api.js";
 import { Icon } from "../../components/Icon.js";
 import { Button, EmptyState, PageHeader } from "../../components/Ui.js";
 import { shortId, slugify } from "../../lib/format.js";
@@ -357,7 +367,7 @@ export function RecorderStudioPage({ onOpenWorkflows }: { onOpenWorkflows: () =>
         description="Operate a real browser while Flits builds a resilient, editable workflow alongside you."
         actions={
           <>
-            <span className="recorder-beta">DURABLE RECORDER · R5</span>
+            <span className="recorder-beta">EMBEDDED BROWSER · R6</span>
             <Button icon="workflow" onClick={onOpenWorkflows}>
               Workflow studio
             </Button>
@@ -452,8 +462,8 @@ function LaunchRecorder(props: {
             <span>NEW RECORDING</span>
             <h2>Launch a clean browser session</h2>
             <p>
-              Flits opens an isolated Chromium window and converts your clicks, form input and
-              selections into semantic, editable workflow steps.
+              Flits opens an isolated Chromium session inside the studio and converts your clicks,
+              form input and selections into semantic, editable workflow steps.
             </p>
           </div>
         </div>
@@ -505,7 +515,7 @@ function LaunchRecorder(props: {
             </span>
             <div>
               <strong>{props.busy === "start" ? "Launching browser…" : "Start recording"}</strong>
-              <small>A separate controlled browser window will open</small>
+              <small>The browser will stream securely inside this workspace</small>
             </div>
             <Icon name="chevron" size={16} />
           </button>
@@ -550,6 +560,212 @@ function LaunchRecorder(props: {
         </p>
       </aside>
     </div>
+  );
+}
+
+function EmbeddedBrowser({ session, active }: { session: RecorderSession; active: boolean }) {
+  const workspace = useWorkspace();
+  const socketRef = useRef<WebSocket | null>(null);
+  const [frame, setFrame] = useState("");
+  const [liveState, setLiveState] = useState<"connecting" | "connected" | "disconnected">(
+    "disconnected",
+  );
+  const [liveError, setLiveError] = useState("");
+  const interactive = session.status === "recording";
+
+  useEffect(() => {
+    if (
+      !active ||
+      session.browserMode !== "embedded-stream" ||
+      !workspace.organizationId ||
+      !workspace.projectId ||
+      !workspace.applicationId
+    ) {
+      setLiveState("disconnected");
+      return;
+    }
+    let current = true;
+    setLiveState("connecting");
+    setLiveError("");
+    const socket = new WebSocket(
+      api.recorderLiveSocketUrl(
+        workspace.organizationId,
+        workspace.projectId,
+        workspace.applicationId,
+        session.id,
+      ),
+    );
+    socketRef.current = socket;
+    socket.addEventListener("open", () => current && setLiveState("connected"));
+    socket.addEventListener("message", (event) => {
+      if (!current || typeof event.data !== "string") return;
+      const message = parseRecorderLiveMessage(event.data);
+      if (message?.type === "frame") {
+        setFrame(`data:${message.mimeType};base64,${message.data}`);
+      } else if (message?.type === "error") {
+        setLiveError(message.message);
+      }
+    });
+    socket.addEventListener("close", () => current && setLiveState("disconnected"));
+    socket.addEventListener("error", () => current && setLiveError("Live browser connection lost"));
+    return () => {
+      current = false;
+      socketRef.current = null;
+      socket.close();
+    };
+  }, [
+    active,
+    session.browserMode,
+    session.id,
+    workspace.applicationId,
+    workspace.organizationId,
+    workspace.projectId,
+  ]);
+
+  function send(input: RecorderLiveInput) {
+    const socket = socketRef.current;
+    if (!interactive || socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify(input));
+  }
+
+  function pointerInput(
+    event: ReactPointerEvent<HTMLDivElement> | ReactWheelEvent<HTMLDivElement>,
+    action: "move" | "down" | "up" | "wheel",
+  ): RecorderLiveInput {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = Math.max(
+      0,
+      Math.min(
+        session.viewport.width,
+        ((event.clientX - bounds.left) / bounds.width) * session.viewport.width,
+      ),
+    );
+    const y = Math.max(
+      0,
+      Math.min(
+        session.viewport.height,
+        ((event.clientY - bounds.top) / bounds.height) * session.viewport.height,
+      ),
+    );
+    const pointer = "button" in event ? event.button : -1;
+    return {
+      type: "pointer",
+      action,
+      x,
+      y,
+      button: mouseButton(pointer),
+      buttons: "buttons" in event ? event.buttons : 0,
+      clickCount: action === "down" || action === "up" ? 1 : 0,
+      deltaX: "deltaX" in event ? event.deltaX : 0,
+      deltaY: "deltaY" in event ? event.deltaY : 0,
+      modifiers: modifierMask(event),
+    };
+  }
+
+  function keyInput(event: ReactKeyboardEvent<HTMLDivElement>, action: "down" | "up") {
+    if (!interactive) return;
+    event.preventDefault();
+    send({
+      type: "key",
+      action,
+      key: event.key,
+      code: event.code,
+      text: action === "down" && event.key.length === 1 ? event.key : "",
+      modifiers: modifierMask(event),
+      autoRepeat: event.repeat,
+    });
+  }
+
+  return (
+    <main className="recorder-browser-stage">
+      <div className="browser-stage-chrome">
+        <span />
+        <span />
+        <span />
+        <code>{session.currentUrl ?? "Launching browser…"}</code>
+        <i className={`live-view-state live-view-state--${liveState}`}>{liveState}</i>
+      </div>
+      <div className="browser-stage-body browser-stage-body--live">
+        {active && session.browserMode === "embedded-stream" ? (
+          <div
+            aria-label="Interactive recorder browser"
+            className={`live-browser-canvas${interactive ? " is-interactive" : " is-paused"}`}
+            onContextMenu={(event) => event.preventDefault()}
+            onKeyDown={(event) => keyInput(event, "down")}
+            onKeyUp={(event) => keyInput(event, "up")}
+            onPaste={(event) => {
+              event.preventDefault();
+              const text = event.clipboardData.getData("text").slice(0, 1_000);
+              if (text) send({ type: "text", text });
+            }}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              event.currentTarget.focus();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              send(pointerInput(event, "down"));
+            }}
+            onPointerMove={(event) => send(pointerInput(event, "move"))}
+            onPointerUp={(event) => {
+              event.preventDefault();
+              send(pointerInput(event, "up"));
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+            }}
+            onWheel={(event) => {
+              event.preventDefault();
+              send(pointerInput(event, "wheel"));
+            }}
+            role="application"
+            style={{
+              aspectRatio: `${session.viewport.width} / ${session.viewport.height}`,
+              width: `min(100%, ${Math.round((680 * session.viewport.width) / session.viewport.height)}px)`,
+            }}
+            tabIndex={interactive ? 0 : -1}
+          >
+            {frame ? (
+              <img alt="Live browser viewport" draggable={false} src={frame} />
+            ) : (
+              <div className="live-browser-loading">
+                <Icon name="browser" size={26} />
+                <strong>Connecting to browser…</strong>
+                <small>The first secure viewport frame will appear here.</small>
+              </div>
+            )}
+            {!interactive && <span className="live-browser-paused">Interaction paused</span>}
+          </div>
+        ) : (
+          <div className="live-browser-finished">
+            <span className={`session-state session-state--${session.status}`}>
+              <i /> {session.status}
+            </span>
+            <h2>Recorder session finished</h2>
+            <p>
+              {session.failure ?? "The browser context was closed and its resources were released."}
+            </p>
+          </div>
+        )}
+        {liveError && <span className="live-browser-error">{liveError}</span>}
+      </div>
+    </main>
+  );
+}
+
+function mouseButton(button: number): "none" | "left" | "middle" | "right" | "back" | "forward" {
+  return (["left", "middle", "right", "back", "forward"] as const)[button] ?? "none";
+}
+
+function modifierMask(event: {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}) {
+  return (
+    (event.altKey ? 1 : 0) |
+    (event.ctrlKey ? 2 : 0) |
+    (event.metaKey ? 4 : 0) |
+    (event.shiftKey ? 8 : 0)
   );
 }
 
@@ -784,45 +1000,7 @@ function RecorderWorkbench(props: {
           </div>
         </aside>
 
-        <main className="recorder-browser-stage">
-          <div className="browser-stage-chrome">
-            <span />
-            <span />
-            <span />
-            <code>{props.session.currentUrl ?? "Launching browser…"}</code>
-          </div>
-          <div className="browser-stage-body">
-            <div className="browser-link-graphic">
-              <span>
-                <Icon name="browser" size={27} />
-              </span>
-              <i />
-              <span>
-                <Icon name="record" size={27} />
-              </span>
-            </div>
-            <span className={`session-state session-state--${props.session.status}`}>
-              <i /> {props.session.status}
-            </span>
-            <h2>{active ? "Controlled browser connected" : "Recorder session finished"}</h2>
-            <p>
-              {active
-                ? "Continue in the Chromium window opened by Flits. Recorded interactions and their ranked semantic locators appear in the timeline in real time."
-                : (props.session.failure ??
-                  "The browser context was closed and its resources were released.")}
-            </p>
-            <div className="foundation-note">
-              <Icon name="spark" size={16} />
-              <div>
-                <strong>Capture pipeline active</strong>
-                <small>
-                  Password values are redacted. Every target retains ranked locator candidates and
-                  its page or frame context.
-                </small>
-              </div>
-            </div>
-          </div>
-        </main>
+        <EmbeddedBrowser session={props.session} active={active} />
 
         <aside className="recorder-inspector">
           <header>

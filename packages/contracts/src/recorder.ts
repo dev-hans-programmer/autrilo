@@ -37,7 +37,7 @@ export const recorderSessionSchema = z.object({
   applicationId: identifierSchema,
   environmentId: identifierSchema.nullable(),
   status: recorderSessionStatusSchema,
-  browserMode: z.literal("local-window"),
+  browserMode: z.enum(["local-window", "embedded-stream"]),
   currentUrl: z.url().nullable(),
   viewport: recorderViewportSchema,
   stepCount: z.number().int().nonnegative(),
@@ -49,6 +49,57 @@ export const recorderSessionSchema = z.object({
   expiresAt: z.iso.datetime(),
   failure: z.string().nullable(),
 });
+
+export const recorderLiveInputSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("pointer"),
+      action: z.enum(["move", "down", "up", "wheel"]),
+      x: z.number().finite().min(0).max(3840),
+      y: z.number().finite().min(0).max(2160),
+      button: z.enum(["none", "left", "middle", "right", "back", "forward"]).default("none"),
+      buttons: z.number().int().min(0).max(31).default(0),
+      clickCount: z.number().int().min(0).max(3).default(0),
+      deltaX: z.number().finite().min(-10_000).max(10_000).default(0),
+      deltaY: z.number().finite().min(-10_000).max(10_000).default(0),
+      modifiers: z.number().int().min(0).max(15).default(0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("key"),
+      action: z.enum(["down", "up"]),
+      key: z.string().min(1).max(100),
+      code: z.string().max(100).default(""),
+      text: z.string().max(100).default(""),
+      modifiers: z.number().int().min(0).max(15).default(0),
+      autoRepeat: z.boolean().default(false),
+    })
+    .strict(),
+  z.object({ type: z.literal("text"), text: z.string().min(1).max(1_000) }).strict(),
+]);
+
+export const recorderLiveServerMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("ready"),
+      viewport: recorderViewportSchema,
+      currentUrl: z.string().max(2048),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("frame"),
+      sequence: z.number().int().positive(),
+      mimeType: z.literal("image/jpeg"),
+      data: z.string().min(1),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      timestamp: z.number().finite().nonnegative(),
+    })
+    .strict(),
+  z.object({ type: z.literal("error"), code: z.string(), message: z.string() }).strict(),
+]);
 
 export const recorderSessionListResponseSchema = z.object({
   items: z.array(recorderSessionSchema),
@@ -204,6 +255,8 @@ export type RecorderViewport = z.infer<typeof recorderViewportSchema>;
 export type CreateRecorderSessionRequest = z.infer<typeof createRecorderSessionRequestSchema>;
 export type NavigateRecorderSessionRequest = z.infer<typeof navigateRecorderSessionRequestSchema>;
 export type RecorderSession = z.infer<typeof recorderSessionSchema>;
+export type RecorderLiveInput = z.infer<typeof recorderLiveInputSchema>;
+export type RecorderLiveServerMessage = z.infer<typeof recorderLiveServerMessageSchema>;
 export type RecorderSessionListResponse = z.infer<typeof recorderSessionListResponseSchema>;
 export type RecorderEvent = z.infer<typeof recorderEventSchema>;
 export type RecorderEventType = z.infer<typeof recorderEventTypeSchema>;

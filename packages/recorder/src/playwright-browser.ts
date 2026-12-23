@@ -1,9 +1,17 @@
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { RecorderLiveInput, RecorderViewport } from "@flits/contracts";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type CDPSession,
+  type Page,
+} from "playwright";
 
 import type {
   BrowserActionSnapshot,
   BrowserElementSnapshot,
   BrowserFrameContext,
+  BrowserLiveFrame,
   RecorderBrowser,
   RecorderBrowserFactory,
 } from "./browser.js";
@@ -11,6 +19,7 @@ import type {
 const recorderBinding = "__flitsRecordAction";
 
 export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory {
+  readonly mode = "embedded-stream" as const;
   private browserPromise: Promise<Browser> | undefined;
 
   constructor(private readonly headless: boolean) {}
@@ -18,7 +27,7 @@ export class PlaywrightRecorderBrowserFactory implements RecorderBrowserFactory 
   async open(options: Parameters<RecorderBrowserFactory["open"]>[0]): Promise<RecorderBrowser> {
     const browser = await this.browser();
     const context = await browser.newContext({ viewport: options.viewport });
-    return PlaywrightRecorderBrowser.create(context, options.defaultTimeoutMs);
+    return PlaywrightRecorderBrowser.create(context, options.defaultTimeoutMs, options.viewport);
   }
 
   async close(): Promise<void> {
@@ -38,11 +47,22 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
   private readonly navigationListeners = new Set<(frame: BrowserFrameContext) => void>();
   private readonly actionListeners = new Set<(action: BrowserActionSnapshot) => void>();
   private readonly closeListeners = new Set<() => void>();
+  private readonly liveListeners = new Set<(frame: BrowserLiveFrame) => void>();
+  private cdpSession: CDPSession | undefined;
+  private cdpPage: Page | undefined;
+  private frameSequence = 0;
 
-  private constructor(private readonly context: BrowserContext) {}
+  private constructor(
+    private readonly context: BrowserContext,
+    private readonly viewport: RecorderViewport,
+  ) {}
 
-  static async create(context: BrowserContext, defaultTimeoutMs: number) {
-    const recorder = new PlaywrightRecorderBrowser(context);
+  static async create(
+    context: BrowserContext,
+    defaultTimeoutMs: number,
+    viewport: RecorderViewport,
+  ) {
+    const recorder = new PlaywrightRecorderBrowser(context, viewport);
     await context.exposeBinding(recorderBinding, (source, payload: unknown) => {
       if (!isActionPayload(payload)) return;
       recorder.activePage = source.page;
@@ -85,7 +105,63 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     await this.setAssertionPicker(false);
   }
 
+  async subscribeLiveView(
+    listener: (frame: BrowserLiveFrame) => void,
+  ): Promise<() => Promise<void>> {
+    this.liveListeners.add(listener);
+    try {
+      await this.ensureScreencast();
+    } catch (error) {
+      this.liveListeners.delete(listener);
+      throw error;
+    }
+    return async () => {
+      this.liveListeners.delete(listener);
+      if (this.liveListeners.size === 0) await this.stopScreencast();
+    };
+  }
+
+  async dispatchInput(input: RecorderLiveInput): Promise<void> {
+    const session = await this.ensureScreencast();
+    if (input.type === "text") {
+      await session.send("Input.insertText", { text: input.text });
+      return;
+    }
+    if (input.type === "key") {
+      await session.send("Input.dispatchKeyEvent", {
+        type: input.action === "down" ? "keyDown" : "keyUp",
+        key: input.key,
+        code: input.code,
+        text: input.action === "down" ? input.text : "",
+        modifiers: input.modifiers,
+        autoRepeat: input.autoRepeat,
+      });
+      return;
+    }
+    const type =
+      input.action === "move"
+        ? "mouseMoved"
+        : input.action === "down"
+          ? "mousePressed"
+          : input.action === "up"
+            ? "mouseReleased"
+            : "mouseWheel";
+    await session.send("Input.dispatchMouseEvent", {
+      type,
+      x: input.x,
+      y: input.y,
+      button: input.button,
+      buttons: input.buttons,
+      clickCount: input.clickCount,
+      deltaX: input.deltaX,
+      deltaY: input.deltaY,
+      modifiers: input.modifiers,
+      pointerType: "mouse",
+    });
+  }
+
   async close(): Promise<void> {
+    await this.stopScreencast();
     await this.context.close();
   }
 
@@ -123,6 +199,7 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
     this.activePage = page;
     page.setDefaultTimeout(defaultTimeoutMs);
     page.setDefaultNavigationTimeout(defaultTimeoutMs);
+    if (this.liveListeners.size > 0) void this.restartScreencast();
     page.on("framenavigated", (frame) => {
       if (frame !== page.mainFrame() || frame.url() === "about:blank") return;
       this.activePage = page;
@@ -146,6 +223,77 @@ class PlaywrightRecorderBrowser implements RecorderBrowser {
   private frameContext(page: Page, url: string, name: string, isMainFrame: boolean) {
     return { pageId: this.pageId(page), url, name, isMainFrame };
   }
+
+  private async ensureScreencast(): Promise<CDPSession> {
+    const page = this.activePage;
+    if (!page || page.isClosed()) throw new Error("Recorder browser has no active page");
+    if (this.cdpSession && this.cdpPage === page) return this.cdpSession;
+    await this.stopScreencast();
+    const session = await this.context.newCDPSession(page);
+    this.cdpSession = session;
+    this.cdpPage = page;
+    session.on("Page.screencastFrame", (event: unknown) => {
+      void this.handleScreencastFrame(session, event);
+    });
+    await session.send("Page.enable");
+    await session.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 78,
+      maxWidth: this.viewport.width,
+      maxHeight: this.viewport.height,
+      everyNthFrame: 1,
+    });
+    return session;
+  }
+
+  private async restartScreencast(): Promise<void> {
+    await this.stopScreencast();
+    if (this.liveListeners.size > 0) await this.ensureScreencast();
+  }
+
+  private async stopScreencast(): Promise<void> {
+    const session = this.cdpSession;
+    this.cdpSession = undefined;
+    this.cdpPage = undefined;
+    if (!session) return;
+    await session.send("Page.stopScreencast").catch(() => undefined);
+    await session.detach().catch(() => undefined);
+  }
+
+  private async handleScreencastFrame(session: CDPSession, value: unknown): Promise<void> {
+    if (!isScreencastFrame(value)) return;
+    try {
+      const frame: BrowserLiveFrame = {
+        sequence: ++this.frameSequence,
+        mimeType: "image/jpeg",
+        data: value.data,
+        width: this.viewport.width,
+        height: this.viewport.height,
+        timestamp: value.metadata.timestamp ?? Date.now() / 1_000,
+      };
+      for (const listener of this.liveListeners) listener(frame);
+    } finally {
+      await session
+        .send("Page.screencastFrameAck", { sessionId: value.sessionId })
+        .catch(() => undefined);
+    }
+  }
+}
+
+function isScreencastFrame(
+  value: unknown,
+): value is { data: string; sessionId: number; metadata: { timestamp?: number } } {
+  if (!value || typeof value !== "object") return false;
+  const frame = value as {
+    data?: unknown;
+    sessionId?: unknown;
+    metadata?: { timestamp?: unknown };
+  };
+  return (
+    typeof frame.data === "string" &&
+    typeof frame.sessionId === "number" &&
+    Boolean(frame.metadata && typeof frame.metadata === "object")
+  );
 }
 
 interface BrowserActionPayload {

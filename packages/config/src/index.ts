@@ -32,7 +32,7 @@ const apiEnvironmentSchema = commonEnvironmentSchema.extend({
   OBJECT_STORAGE_ACCESS_KEY: z.string().min(1).default("flits"),
   OBJECT_STORAGE_SECRET_KEY: z.string().min(1).default("flits-local-only"),
   OBJECT_STORAGE_BUCKET: z.string().min(3).max(63).default("flits-artifacts"),
-  RECORDER_BROWSER_HEADLESS: booleanFromEnvironment,
+  RECORDER_BROWSER_HEADLESS: trueByDefaultBoolean,
   RECORDER_BROWSER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(30_000),
   RECORDER_SESSION_TTL_MS: z.coerce
     .number()

@@ -1,4 +1,4 @@
-import type { RecordedStep, RecorderViewport } from "@flits/contracts";
+import type { RecordedStep, RecorderLiveInput, RecorderViewport } from "@flits/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -147,6 +147,21 @@ describe("recorder session service", () => {
       "browser.ready",
       "action.recorded",
     ]);
+    const stopLiveView = await service.subscribeLiveView(scope, started.id, vi.fn());
+    await service.dispatchInput(scope, started.id, {
+      type: "pointer",
+      action: "down",
+      x: 100,
+      y: 50,
+      button: "left",
+      buttons: 1,
+      clickCount: 1,
+      deltaX: 0,
+      deltaY: 0,
+      modifiers: 0,
+    });
+    expect(factory.instances[0]?.inputs).toHaveLength(1);
+    await stopLiveView?.();
 
     factory.instances[0]?.emitAction(action());
     expect(service.steps(started.id)).toHaveLength(2);
@@ -432,6 +447,7 @@ describe("recording compiler boundaries", () => {
 });
 
 class FakeBrowserFactory implements RecorderBrowserFactory {
+  readonly mode = "embedded-stream" as const;
   instances: FakeBrowser[] = [];
   openError: Error | null = null;
   closed = false;
@@ -453,6 +469,7 @@ class FakeBrowser implements RecorderBrowser {
   private navigated: ((frame: BrowserFrameContext) => void)[] = [];
   private actions: ((action: BrowserActionSnapshot) => void)[] = [];
   private closeListeners: (() => void)[] = [];
+  inputs: RecorderLiveInput[] = [];
   closed = false;
   assertionPickerActive = false;
 
@@ -471,6 +488,12 @@ class FakeBrowser implements RecorderBrowser {
   }
   async cancelAssertionPicker() {
     this.assertionPickerActive = false;
+  }
+  async subscribeLiveView() {
+    return async () => undefined;
+  }
+  async dispatchInput(input: RecorderLiveInput) {
+    this.inputs.push(input);
   }
 
   async close() {

@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
   RecorderEventListener,
+  RecorderLiveFrameListener,
   RecorderScope,
   RecorderSessionManager,
   StartRecorderSessionInput,
@@ -200,6 +201,69 @@ describe("recorder session API", () => {
       server.close((error) => (error ? reject(error) : resolve())),
     );
   });
+
+  it("streams the embedded browser and forwards validated input", async () => {
+    await request(app)
+      .post(collectionPath(scope))
+      .set("x-flits-actor-id", actorId)
+      .send({ startUrl: "https://store.example.com" })
+      .expect(201);
+    const server = createServer(app);
+    const sockets = attachRecorderWebSocketServer(server, manager, { warn: vi.fn() });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address() as AddressInfo;
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${address.port}${collectionPath(scope)}/${sessionId}/live`,
+    );
+    const messages: Array<{ type: string }> = [];
+    await new Promise<void>((resolve, reject) => {
+      socket.on("message", (data) => {
+        const message = JSON.parse(data.toString()) as { type: string };
+        messages.push(message);
+        if (message.type === "frame") resolve();
+      });
+      socket.once("error", reject);
+    });
+    const protocolErrors = new Promise<void>((resolve) => {
+      let count = 0;
+      socket.on("message", (data) => {
+        const message = JSON.parse(data.toString()) as { type: string; code?: string };
+        if (message.type === "error" && message.code === "INVALID_INPUT" && ++count === 3) {
+          resolve();
+        }
+      });
+    });
+    socket.send("not-json");
+    socket.send(JSON.stringify({ type: "unknown" }));
+    socket.send(Buffer.from("binary-input"));
+    await protocolErrors;
+    socket.send(
+      JSON.stringify({
+        type: "pointer",
+        action: "down",
+        x: 120,
+        y: 80,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      }),
+    );
+    await vi.waitFor(() => expect(manager.dispatchInput).toHaveBeenCalledTimes(1));
+
+    expect(messages.slice(0, 2).map((message) => message.type)).toEqual(["ready", "frame"]);
+    expect(messages.filter((message) => message.type === "error")).toHaveLength(3);
+    expect(manager.dispatchInput).toHaveBeenCalledWith(
+      scope,
+      sessionId,
+      expect.objectContaining({ type: "pointer", action: "down", x: 120, y: 80 }),
+    );
+    socket.terminate();
+    for (const client of sockets.clients) client.terminate();
+    await new Promise<void>((resolve) => sockets.close(() => resolve()));
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  });
 });
 
 class FakeRecorderManager implements RecorderSessionManager {
@@ -216,7 +280,7 @@ class FakeRecorderManager implements RecorderSessionManager {
       applicationId: input.applicationId,
       environmentId: input.environmentId ?? null,
       status: "recording",
-      browserMode: "local-window",
+      browserMode: "embedded-stream",
       currentUrl: input.startUrl,
       viewport: input.viewport,
       stepCount: 0,
@@ -271,6 +335,20 @@ class FakeRecorderManager implements RecorderSessionManager {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  async subscribeLiveView(_scope: RecorderScope, _id: string, listener: RecorderLiveFrameListener) {
+    queueMicrotask(() =>
+      listener({
+        sequence: 1,
+        mimeType: "image/jpeg",
+        data: "ZmFrZS1mcmFtZQ==",
+        width: 1440,
+        height: 900,
+        timestamp: 1,
+      }),
+    );
+    return async () => undefined;
+  }
+  readonly dispatchInput = vi.fn(async (scope: RecorderScope, id: string) => this.get(scope, id));
   events(_sessionId: string): RecorderEvent[] {
     return this.eventItems;
   }

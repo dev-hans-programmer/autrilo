@@ -4,6 +4,7 @@ import type {
   PersistedRecorderState,
   RecorderEvent,
   RecorderEventType,
+  RecorderLiveInput,
   RecordedStep,
   RecordedStepListResponse,
   RecorderSession,
@@ -14,6 +15,7 @@ import type {
 import type {
   BrowserActionSnapshot,
   BrowserFrameContext,
+  BrowserLiveFrame,
   RecorderBrowser,
   RecorderBrowserFactory,
 } from "./browser.js";
@@ -37,6 +39,7 @@ export interface StartRecorderSessionInput extends RecorderScope {
 }
 
 export type RecorderEventListener = (event: RecorderEvent) => void;
+export type RecorderLiveFrameListener = (frame: BrowserLiveFrame) => void;
 
 export interface RecorderSessionManager {
   start(input: StartRecorderSessionInput): Promise<RecorderSession>;
@@ -49,6 +52,16 @@ export interface RecorderSessionManager {
   cancelAssertionPicker(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   stop(scope: RecorderScope, sessionId: string): Promise<RecorderSession | null>;
   subscribe(sessionId: string, listener: RecorderEventListener): () => void;
+  subscribeLiveView(
+    scope: RecorderScope,
+    sessionId: string,
+    listener: RecorderLiveFrameListener,
+  ): Promise<(() => Promise<void>) | null>;
+  dispatchInput(
+    scope: RecorderScope,
+    sessionId: string,
+    input: RecorderLiveInput,
+  ): Promise<RecorderSession | null>;
   events(sessionId: string): RecorderEvent[];
   steps(sessionId: string): RecordedStep[];
   updateSteps(
@@ -190,7 +203,7 @@ export class RecorderSessionService implements RecorderSessionManager {
         applicationId: input.applicationId,
         environmentId: input.environmentId ?? null,
         status: "starting",
-        browserMode: "local-window",
+        browserMode: this.browsers.mode,
         currentUrl: input.startUrl,
         viewport: input.viewport,
         stepCount: 0,
@@ -350,6 +363,36 @@ export class RecorderSessionService implements RecorderSessionManager {
     if (!managed) return () => undefined;
     managed.listeners.add(listener);
     return () => managed.listeners.delete(listener);
+  }
+
+  async subscribeLiveView(
+    scope: RecorderScope,
+    sessionId: string,
+    listener: RecorderLiveFrameListener,
+  ): Promise<(() => Promise<void>) | null> {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    if (!isActive(managed.value.status) || !managed.browser) {
+      throw new RecorderSessionError("INVALID_STATE", "The recorder browser is not active");
+    }
+    return managed.browser.subscribeLiveView(listener);
+  }
+
+  async dispatchInput(
+    scope: RecorderScope,
+    sessionId: string,
+    input: RecorderLiveInput,
+  ): Promise<RecorderSession | null> {
+    const managed = this.scoped(scope, sessionId);
+    if (!managed) return null;
+    if (managed.value.status !== "recording" || !managed.browser) {
+      throw new RecorderSessionError(
+        "INVALID_STATE",
+        "Browser input requires an active recording session",
+      );
+    }
+    await managed.browser.dispatchInput(input);
+    return managed.value;
   }
 
   events(sessionId: string): RecorderEvent[] {
