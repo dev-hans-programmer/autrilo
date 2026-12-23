@@ -1,0 +1,29 @@
+{
+  "name": "@flits/observability",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "0.85.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@opentelemetry/sdk-metrics": "3.2.0",
+    "@opentelemetry/sdk-node": "0.303.0",
+    "pino": "10.4.0"
+  }
+}

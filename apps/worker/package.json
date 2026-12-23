@@ -1,0 +1,19 @@
+{
+  "name": "@flits/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup src/main.ts --format esm --target node22 --clean",
+    "clean": "rm -rf dist",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flits/config": "workspace:*",
+    "@flits/contracts": "workspace:*",
+    "@flits/observability": "workspace:*",
+    "playwright": "1.66.1"
+  }
+}

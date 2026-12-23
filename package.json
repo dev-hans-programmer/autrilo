@@ -1,0 +1,49 @@
+{
+  "name": "flits-automation-product",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=22.14.0",
+    "pnpm": ">=12.0.0"
+  },
+  "scripts": {
+    "preinstall": "node scripts/check-runtime.mjs",
+    "build": "pnpm -r --sort --if-present build",
+    "build:packages": "pnpm --filter './packages/**' --sort build",
+    "clean": "pnpm -r --if-present clean",
+    "dev": "pnpm build:packages && pnpm --parallel --filter @flits/api --filter @flits/worker --filter @flits/web dev",
+    "dev:api": "pnpm build:packages && pnpm --filter @flits/api dev",
+    "dev:worker": "pnpm build:packages && pnpm --filter @flits/worker dev",
+    "dev:web": "pnpm --filter @flits/web dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --sort --if-present typecheck",
+    "test": "pnpm build:packages && vitest run",
+    "test:watch": "pnpm build:packages && vitest",
+    "test:coverage": "pnpm build:packages && vitest run --coverage",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage",
+    "browser:install": "pnpm --filter @flits/worker exec playwright install chromium",
+    "infra:up": "docker compose -f infra/compose.yaml up -d",
+    "infra:down": "docker compose -f infra/compose.yaml down",
+    "infra:logs": "docker compose -f infra/compose.yaml logs -f"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "@types/supertest": "7.2.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
+    "supertest": "7.3.2",
+    "tsup": "9.0.0",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}
