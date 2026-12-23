@@ -41,7 +41,7 @@ describe("API health routes", () => {
 
     expect(response.body).toMatchObject({
       name: "Flits Automation Product",
-      phase: 6,
+      phase: 7,
     });
   });
 

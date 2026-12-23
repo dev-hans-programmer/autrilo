@@ -77,6 +77,21 @@ export interface ApplicationPage {
   items: ApplicationRegistration[];
   nextCursor?: string;
 }
+
+export interface OrganizationPage {
+  items: Organization[];
+  nextCursor?: string;
+}
+
+export interface ProjectPage {
+  items: Project[];
+  nextCursor?: string;
+}
+
+export interface EnvironmentPage {
+  items: Environment[];
+  nextCursor?: string;
+}
 import type { WorkflowDefinition } from "@flits/workflow";
 
 export interface Workflow {

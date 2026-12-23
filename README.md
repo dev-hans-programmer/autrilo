@@ -60,6 +60,6 @@ pnpm build
 
 ## Current scope
 
-Phase 6 executes immutable workflows in Playwright. Every dataset row becomes an isolated attempt with durable step results, extracted outputs, failures and screenshot metadata. The interpreter remains browser-independent and the worker owns the Playwright adapter.
+Phase 7 provides a functional control-plane UI for discovering workspaces, registering applications and environments, authoring and publishing JSON workflows and datasets, triggering browser runs, and inspecting live step-level execution evidence. API request IDs and client-side durations remain visible in the UI for diagnostics.
 
-Run execution details are available at `GET .../runs/:runId/execution`. See [the Phase 6 architecture note](docs/architecture/phase-6-browser-execution.md) and [architecture decisions](docs/adr/).
+Open `http://127.0.0.1:5173` after `pnpm dev`. See [the Phase 7 architecture note](docs/architecture/phase-7-ui-control-plane.md) and [architecture decisions](docs/adr/).

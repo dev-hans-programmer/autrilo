@@ -20,6 +20,8 @@ Run orchestration adds a `run.trigger` API span and a `run.accept` worker span. 
 
 Browser execution adds `run.attempt` and reconstructed `run.step` spans carrying run, attempt, case, step, worker and outcome fields. Attempt, step and artifact records retain timings, bounded failure details, output metadata and content checksums. Browser readiness is checked independently from PostgreSQL and Redis.
 
+The control-plane UI generates an `x-request-id` for every API call and emits a bounded browser observation containing method, path, response status and duration. The latest observation and correlated failure ID are visible in the UI. Request IDs remain diagnostic dimensions rather than metric labels.
+
 Later phases will add artifact delivery traces and richer browser performance measurements.
 
 ## Error and performance diagnosis

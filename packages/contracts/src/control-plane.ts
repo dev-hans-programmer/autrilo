@@ -22,6 +22,11 @@ export const organizationSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const organizationListResponseSchema = z.object({
+  items: z.array(organizationSchema),
+  nextCursor: z.string().optional(),
+});
+
 export const createProjectRequestSchema = createOrganizationRequestSchema;
 
 export const projectSchema = z.object({
@@ -30,6 +35,11 @@ export const projectSchema = z.object({
   slug: slugSchema,
   name: displayNameSchema,
   createdAt: z.iso.datetime(),
+});
+
+export const projectListResponseSchema = z.object({
+  items: z.array(projectSchema),
+  nextCursor: z.string().optional(),
 });
 
 export const registerApplicationRequestSchema = z
@@ -101,6 +111,11 @@ export const environmentSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const environmentListResponseSchema = z.object({
+  items: z.array(environmentSchema),
+  nextCursor: z.string().optional(),
+});
+
 export const applicationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).optional(),
@@ -115,3 +130,11 @@ export type CreateOrganizationRequest = z.infer<typeof createOrganizationRequest
 export type CreateProjectRequest = z.infer<typeof createProjectRequestSchema>;
 export type RegisterApplicationRequest = z.infer<typeof registerApplicationRequestSchema>;
 export type CreateEnvironmentRequest = z.infer<typeof createEnvironmentRequestSchema>;
+export type Organization = z.infer<typeof organizationSchema>;
+export type OrganizationListResponse = z.infer<typeof organizationListResponseSchema>;
+export type Project = z.infer<typeof projectSchema>;
+export type ProjectListResponse = z.infer<typeof projectListResponseSchema>;
+export type ApplicationRegistration = z.infer<typeof applicationRegistrationSchema>;
+export type ApplicationListResponse = z.infer<typeof applicationListResponseSchema>;
+export type Environment = z.infer<typeof environmentSchema>;
+export type EnvironmentListResponse = z.infer<typeof environmentListResponseSchema>;

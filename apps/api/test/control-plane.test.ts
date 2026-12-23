@@ -2,7 +2,10 @@ import {
   applicationListResponseSchema,
   applicationRegistrationSchema,
   environmentSchema,
+  environmentListResponseSchema,
+  organizationListResponseSchema,
   organizationSchema,
+  projectListResponseSchema,
   projectSchema,
 } from "@flits/contracts";
 import { ControlPlaneService } from "@flits/domain";
@@ -119,6 +122,42 @@ describe("control-plane API", () => {
       .query({ cursor: "not-a-cursor" })
       .expect(400);
     expect(invalid.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("lists organizations, projects and application environments for UI discovery", async () => {
+    const firstOrganization = await createOrganization();
+    const firstProject = await createProject(firstOrganization.id);
+    const application = await registerApplication(firstOrganization.id, firstProject.id, "youtube");
+    const environmentResponse = await request(app)
+      .post(
+        `${applicationsPath(firstOrganization.id, firstProject.id)}/${application.application.id}/environments`,
+      )
+      .set("x-flits-actor-id", actorId)
+      .send({ name: "production", baseUrl: "https://youtube.com" })
+      .expect(201);
+    const environment = environmentSchema.parse(environmentResponse.body);
+
+    const organizations = organizationListResponseSchema.parse(
+      (await request(app).get("/api/v1/organizations").expect(200)).body,
+    );
+    expect(organizations.items.map((item) => item.id)).toContain(firstOrganization.id);
+
+    const projects = projectListResponseSchema.parse(
+      (await request(app).get(`/api/v1/organizations/${firstOrganization.id}/projects`).expect(200))
+        .body,
+    );
+    expect(projects.items).toEqual([firstProject]);
+
+    const environments = environmentListResponseSchema.parse(
+      (
+        await request(app)
+          .get(
+            `${applicationsPath(firstOrganization.id, firstProject.id)}/${application.application.id}/environments`,
+          )
+          .expect(200)
+      ).body,
+    );
+    expect(environments.items).toEqual([environment]);
   });
 
   it("returns stable validation, conflict and tenant-scope errors", async () => {

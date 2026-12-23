@@ -94,6 +94,28 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     }
   }
 
+  async listOrganizations(options: {
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Organization[]> {
+    const cursorCondition = options.cursor
+      ? or(
+          gt(organizations.createdAt, new Date(options.cursor.createdAt)),
+          and(
+            eq(organizations.createdAt, new Date(options.cursor.createdAt)),
+            gt(organizations.id, options.cursor.id),
+          ),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(organizations)
+      .where(cursorCondition)
+      .orderBy(asc(organizations.createdAt), asc(organizations.id))
+      .limit(options.limit);
+    return rows.map(fromOrganizationRow);
+  }
+
   async createProject(record: CreateProjectRecord): Promise<Project> {
     try {
       await this.database.transaction(async (transaction) => {
@@ -111,6 +133,29 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     } catch (error) {
       throw mapDatabaseError(error, "Project slug already exists in this organization");
     }
+  }
+
+  async listProjects(scope: {
+    organizationId: string;
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Project[]> {
+    const cursorCondition = scope.cursor
+      ? or(
+          gt(projects.createdAt, new Date(scope.cursor.createdAt)),
+          and(
+            eq(projects.createdAt, new Date(scope.cursor.createdAt)),
+            gt(projects.id, scope.cursor.id),
+          ),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(projects)
+      .where(and(eq(projects.organizationId, scope.organizationId), cursorCondition))
+      .orderBy(asc(projects.createdAt), asc(projects.id))
+      .limit(scope.limit);
+    return rows.map(fromProjectRow);
   }
 
   async registerApplication(record: RegisterApplicationRecord): Promise<ApplicationRegistration> {
@@ -161,6 +206,38 @@ export class PostgresControlPlaneRepository implements ControlPlaneRepository {
     } catch (error) {
       throw mapDatabaseError(error, "Environment name already exists for this application");
     }
+  }
+
+  async listEnvironments(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Environment[]> {
+    const cursorCondition = scope.cursor
+      ? or(
+          gt(environments.createdAt, new Date(scope.cursor.createdAt)),
+          and(
+            eq(environments.createdAt, new Date(scope.cursor.createdAt)),
+            gt(environments.id, scope.cursor.id),
+          ),
+        )
+      : undefined;
+    const rows = await this.database
+      .select()
+      .from(environments)
+      .where(
+        and(
+          eq(environments.organizationId, scope.organizationId),
+          eq(environments.projectId, scope.projectId),
+          eq(environments.applicationId, scope.applicationId),
+          cursorCondition,
+        ),
+      )
+      .orderBy(asc(environments.createdAt), asc(environments.id))
+      .limit(scope.limit);
+    return rows.map(fromEnvironmentRow);
   }
 
   async getApplication(scope: {
@@ -1098,6 +1175,14 @@ function toRunArtifactRow(value: RunArtifact) {
 
 function toAuditRow(value: RegisterApplicationRecord["auditEvent"]) {
   return { ...value, createdAt: new Date(value.createdAt) };
+}
+
+function fromOrganizationRow(value: typeof organizations.$inferSelect): Organization {
+  return { ...value, createdAt: value.createdAt.toISOString() };
+}
+
+function fromProjectRow(value: typeof projects.$inferSelect): Project {
+  return { ...value, createdAt: value.createdAt.toISOString() };
 }
 
 function fromApplicationRow(value: typeof applications.$inferSelect): Application {

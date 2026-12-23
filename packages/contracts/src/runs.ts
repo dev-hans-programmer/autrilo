@@ -173,3 +173,7 @@ export const runExecutionDetailsSchema = z.object({
 });
 
 export type TriggerRunRequest = z.infer<typeof triggerRunRequestSchema>;
+export type Run = z.infer<typeof runSchema>;
+export type RunCreation = z.infer<typeof runCreationSchema>;
+export type RunListResponse = z.infer<typeof runListResponseSchema>;
+export type RunExecutionDetails = z.infer<typeof runExecutionDetailsSchema>;

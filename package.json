@@ -1,6 +1,6 @@
 {
   "name": "flits-automation-product",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.6.0",
@@ -28,6 +28,7 @@
     "test:coverage": "pnpm build:packages && vitest run --coverage",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage",
     "browser:install": "pnpm --filter @flits/worker exec playwright install chromium",
+    "demo:youtube": "bash scripts/demo-youtube.sh",
     "infra:up": "docker compose -f infra/compose.yaml up -d",
     "infra:down": "docker compose -f infra/compose.yaml down",
     "infra:logs": "docker compose -f infra/compose.yaml logs -f"

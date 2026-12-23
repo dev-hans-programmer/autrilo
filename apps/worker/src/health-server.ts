@@ -45,7 +45,7 @@ export function startHealthServer(options: {
     const payload: HealthResponse = {
       status: state.status,
       service: "worker",
-      version: "0.6.0",
+      version: "0.7.0",
       timestamp: new Date().toISOString(),
       checks: state.checks,
     };

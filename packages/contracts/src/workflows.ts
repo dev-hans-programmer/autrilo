@@ -70,3 +70,6 @@ export const workflowListResponseSchema = z.object({
 export type CreateWorkflowRequest = z.infer<typeof createWorkflowRequestSchema>;
 export type UpdateWorkflowDraftRequest = z.infer<typeof updateWorkflowDraftRequestSchema>;
 export type PublishWorkflowRequest = z.infer<typeof publishWorkflowRequestSchema>;
+export type Workflow = z.infer<typeof workflowSchema>;
+export type WorkflowPublication = z.infer<typeof workflowPublicationSchema>;
+export type WorkflowListResponse = z.infer<typeof workflowListResponseSchema>;

@@ -70,3 +70,6 @@ export const datasetListResponseSchema = z.object({
 export type CreateDatasetRequest = z.infer<typeof createDatasetRequestSchema>;
 export type UpdateDatasetDraftRequest = z.infer<typeof updateDatasetDraftRequestSchema>;
 export type PublishDatasetRequest = z.infer<typeof publishDatasetRequestSchema>;
+export type Dataset = z.infer<typeof datasetSchema>;
+export type DatasetPublication = z.infer<typeof datasetPublicationSchema>;
+export type DatasetListResponse = z.infer<typeof datasetListResponseSchema>;

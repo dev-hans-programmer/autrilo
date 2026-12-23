@@ -65,6 +65,16 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
     return record.organization;
   }
 
+  async listOrganizations(options: {
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Organization[]> {
+    return [...this.organizations.values()]
+      .filter((item) => !options.cursor || compareApplication(item, options.cursor) > 0)
+      .sort(compareApplication)
+      .slice(0, options.limit);
+  }
+
   async createProject(record: CreateProjectRecord): Promise<Project> {
     if (!this.organizations.has(record.project.organizationId)) {
       throw new DomainError("RESOURCE_NOT_FOUND", "Organization not found");
@@ -81,6 +91,21 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
     this.projects.set(record.project.id, record.project);
     this.auditEvents.push(record.auditEvent);
     return record.project;
+  }
+
+  async listProjects(scope: {
+    organizationId: string;
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Project[]> {
+    return [...this.projects.values()]
+      .filter(
+        (item) =>
+          item.organizationId === scope.organizationId &&
+          (!scope.cursor || compareApplication(item, scope.cursor) > 0),
+      )
+      .sort(compareApplication)
+      .slice(0, scope.limit);
   }
 
   async registerApplication(record: RegisterApplicationRecord): Promise<ApplicationRegistration> {
@@ -124,6 +149,25 @@ export class InMemoryControlPlaneRepository implements ControlPlaneRepository {
     this.environments.set(record.environment.id, record.environment);
     this.auditEvents.push(record.auditEvent);
     return record.environment;
+  }
+
+  async listEnvironments(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    limit: number;
+    cursor?: { createdAt: string; id: string } | undefined;
+  }): Promise<Environment[]> {
+    return [...this.environments.values()]
+      .filter(
+        (item) =>
+          item.organizationId === scope.organizationId &&
+          item.projectId === scope.projectId &&
+          item.applicationId === scope.applicationId &&
+          (!scope.cursor || compareApplication(item, scope.cursor) > 0),
+      )
+      .sort(compareApplication)
+      .slice(0, scope.limit);
   }
 
   async getApplication(scope: {

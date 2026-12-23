@@ -8,7 +8,10 @@ import {
   createOrganizationRequestSchema,
   createProjectRequestSchema,
   environmentSchema,
+  environmentListResponseSchema,
+  organizationListResponseSchema,
   organizationSchema,
+  projectListResponseSchema,
   projectSchema,
   registerApplicationRequestSchema,
 } from "./control-plane.js";
@@ -86,8 +89,9 @@ export const openApiDocument = {
   openapi: "3.1.0",
   info: {
     title: "Flits Control Plane API",
-    version: "0.6.0",
-    description: "Tenant-scoped authoring, orchestration and browser execution results.",
+    version: "0.7.0",
+    description:
+      "UI-ready tenant discovery, authoring, orchestration and browser execution results.",
   },
   servers: [{ url: "/api/v1" }],
   paths: {
@@ -102,6 +106,18 @@ export const openApiDocument = {
       },
     },
     "/organizations": {
+      get: {
+        operationId: "listOrganizations",
+        tags: ["Organizations"],
+        parameters: [
+          queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          queryParameter("cursor", { type: "string" }),
+        ],
+        responses: {
+          "200": response("Organization page", "OrganizationListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
       post: {
         operationId: "createOrganization",
         tags: ["Organizations"],
@@ -114,6 +130,19 @@ export const openApiDocument = {
       },
     },
     "/organizations/{organizationId}/projects": {
+      get: {
+        operationId: "listProjects",
+        tags: ["Projects"],
+        parameters: [
+          organizationId,
+          queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          queryParameter("cursor", { type: "string" }),
+        ],
+        responses: {
+          "200": response("Project page", "ProjectListResponse"),
+          default: response("Error", "ApiError"),
+        },
+      },
       post: {
         operationId: "createProject",
         tags: ["Projects"],
@@ -164,6 +193,21 @@ export const openApiDocument = {
     },
     "/organizations/{organizationId}/projects/{projectId}/applications/{applicationId}/environments":
       {
+        get: {
+          operationId: "listEnvironments",
+          tags: ["Environments"],
+          parameters: [
+            organizationId,
+            projectId,
+            applicationId,
+            queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+            queryParameter("cursor", { type: "string" }),
+          ],
+          responses: {
+            "200": response("Environment page", "EnvironmentListResponse"),
+            default: response("Error", "ApiError"),
+          },
+        },
         post: {
           operationId: "createEnvironment",
           tags: ["Environments"],
@@ -381,14 +425,17 @@ export const openApiDocument = {
       HealthResponse: schema(healthResponseSchema),
       CreateOrganizationRequest: schema(createOrganizationRequestSchema),
       Organization: schema(organizationSchema),
+      OrganizationListResponse: schema(organizationListResponseSchema),
       CreateProjectRequest: schema(createProjectRequestSchema),
       Project: schema(projectSchema),
+      ProjectListResponse: schema(projectListResponseSchema),
       RegisterApplicationRequest: schema(registerApplicationRequestSchema),
       ApplicationRegistration: schema(applicationRegistrationSchema),
       ApplicationListQuery: schema(applicationListQuerySchema),
       ApplicationListResponse: schema(applicationListResponseSchema),
       CreateEnvironmentRequest: schema(createEnvironmentRequestSchema),
       Environment: schema(environmentSchema),
+      EnvironmentListResponse: schema(environmentListResponseSchema),
       CreateWorkflowRequest: schema(createWorkflowRequestSchema),
       UpdateWorkflowDraftRequest: schema(updateWorkflowDraftRequestSchema),
       PublishWorkflowRequest: schema(publishWorkflowRequestSchema),

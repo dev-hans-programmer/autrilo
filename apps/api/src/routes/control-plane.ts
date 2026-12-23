@@ -15,6 +15,16 @@ const tracer = getTracer("@flits/api/control-plane");
 export function createControlPlaneRouter(service: ControlPlaneService): Router {
   const router = Router();
 
+  router.get("/organizations", async (request, response) => {
+    const query = applicationListQuerySchema.parse(request.query);
+    response.status(200).json(
+      await service.listOrganizations({
+        limit: query.limit,
+        cursor: query.cursor,
+      }),
+    );
+  });
+
   router.post("/organizations", async (request, response) => {
     const organization = await service.createOrganization(
       createOrganizationRequestSchema.parse(request.body),
@@ -31,6 +41,17 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
       mutationContext(request),
     );
     response.status(201).json(project);
+  });
+
+  router.get("/organizations/:organizationId/projects", async (request, response) => {
+    const organizationId = identifierSchema.parse(request.params.organizationId);
+    const query = applicationListQuerySchema.parse(request.query);
+    response.status(200).json(
+      await service.listProjects(organizationId, {
+        limit: query.limit,
+        cursor: query.cursor,
+      }),
+    );
   });
 
   router.post(
@@ -64,6 +85,24 @@ export function createControlPlaneRouter(service: ControlPlaneService): Router {
       });
 
       response.status(201).json(registration);
+    },
+  );
+
+  router.get(
+    "/organizations/:organizationId/projects/:projectId/applications/:applicationId/environments",
+    async (request, response) => {
+      const scope = {
+        organizationId: identifierSchema.parse(request.params.organizationId),
+        projectId: identifierSchema.parse(request.params.projectId),
+        applicationId: identifierSchema.parse(request.params.applicationId),
+      };
+      const query = applicationListQuerySchema.parse(request.query);
+      response.status(200).json(
+        await service.listEnvironments(scope, {
+          limit: query.limit,
+          cursor: query.cursor,
+        }),
+      );
     },
   );
 

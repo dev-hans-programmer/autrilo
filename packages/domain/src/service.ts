@@ -7,8 +7,11 @@ import type {
   ApplicationRegistration,
   AuditEvent,
   Environment,
+  EnvironmentPage,
   Organization,
+  OrganizationPage,
   Project,
+  ProjectPage,
   Workflow,
   WorkflowPage,
   WorkflowPublication,
@@ -49,6 +52,20 @@ export class ControlPlaneService {
     });
   }
 
+  async listOrganizations(options: {
+    limit: number;
+    cursor?: string | undefined;
+  }): Promise<OrganizationPage> {
+    const cursor = options.cursor ? decodeCursor(options.cursor) : undefined;
+    return page(
+      await this.repository.listOrganizations({
+        limit: options.limit + 1,
+        cursor,
+      }),
+      options.limit,
+    );
+  }
+
   async createProject(
     organizationId: string,
     input: { slug: string; name: string },
@@ -74,6 +91,21 @@ export class ControlPlaneService {
         data: { slug: project.slug },
       }),
     });
+  }
+
+  async listProjects(
+    organizationId: string,
+    options: { limit: number; cursor?: string | undefined },
+  ): Promise<ProjectPage> {
+    const cursor = options.cursor ? decodeCursor(options.cursor) : undefined;
+    return page(
+      await this.repository.listProjects({
+        organizationId,
+        limit: options.limit + 1,
+        cursor,
+      }),
+      options.limit,
+    );
   }
 
   async registerApplication(
@@ -172,6 +204,21 @@ export class ControlPlaneService {
         },
       }),
     });
+  }
+
+  async listEnvironments(
+    scope: { organizationId: string; projectId: string; applicationId: string },
+    options: { limit: number; cursor?: string | undefined },
+  ): Promise<EnvironmentPage> {
+    const cursor = options.cursor ? decodeCursor(options.cursor) : undefined;
+    return page(
+      await this.repository.listEnvironments({
+        ...scope,
+        limit: options.limit + 1,
+        cursor,
+      }),
+      options.limit,
+    );
   }
 
   async getApplication(scope: {
@@ -443,6 +490,18 @@ function decodeCursor(value: string): ApplicationCursor {
   } catch {
     throw new DomainError("VALIDATION_ERROR", "Cursor is invalid", { field: "cursor" });
   }
+}
+
+function page<T extends { createdAt: string; id: string }>(records: T[], limit: number) {
+  const hasNextPage = records.length > limit;
+  const items = records.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items,
+    ...(hasNextPage && last
+      ? { nextCursor: encodeCursor({ createdAt: last.createdAt, id: last.id }) }
+      : {}),
+  };
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

@@ -68,9 +68,25 @@ export interface PublishWorkflowRecord extends WorkflowIdentity {
 
 export interface ControlPlaneRepository {
   createOrganization(record: CreateOrganizationRecord): Promise<Organization>;
+  listOrganizations(options: {
+    limit: number;
+    cursor?: ApplicationCursor | undefined;
+  }): Promise<Organization[]>;
   createProject(record: CreateProjectRecord): Promise<Project>;
+  listProjects(scope: {
+    organizationId: string;
+    limit: number;
+    cursor?: ApplicationCursor | undefined;
+  }): Promise<Project[]>;
   registerApplication(record: RegisterApplicationRecord): Promise<ApplicationRegistration>;
   createEnvironment(record: CreateEnvironmentRecord): Promise<Environment>;
+  listEnvironments(scope: {
+    organizationId: string;
+    projectId: string;
+    applicationId: string;
+    limit: number;
+    cursor?: ApplicationCursor | undefined;
+  }): Promise<Environment[]>;
   getApplication(scope: {
     organizationId: string;
     projectId: string;
